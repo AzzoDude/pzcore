@@ -5,6 +5,15 @@ plugins {
 group = "io.pzcore"
 version = "0.1.0"
 
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    implementation("org.ow2.asm:asm:9.8")
+    implementation("org.ow2.asm:asm-tree:9.8")
+}
+
 java {
     toolchain {
         languageVersion.set(JavaLanguageVersion.of(25))
@@ -52,6 +61,16 @@ tasks.jar {
             "Implementation-Title" to "PzCore",
             "Implementation-Version" to project.version.toString()
         )
+    }
+
+    // Agent JAR must be self-contained (ASM is required at runtime).
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    from({
+        configurations.runtimeClasspath.get()
+            .filter { it.exists() }
+            .map { if (it.isDirectory) it else zipTree(it) }
+    }) {
+        exclude("META-INF/*.SF", "META-INF/*.DSA", "META-INF/*.RSA")
     }
 }
 

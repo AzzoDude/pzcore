@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members  = ["crates/*"]
+members = ["crates/*"]
 default-members = ["crates/pzcore"]
 
 [workspace.package]
@@ -11,9 +11,29 @@ rust-version = "1.100.1"
 repository   = "https://github.com/AzzoDude/pzcore"
 
 [workspace.dependencies]
-pzcore-chunk = { path = "crates/pzcore-chunk" }
+pzcore-abi    = { path = "crates/pzcore-abi" }
+pzcore-core   = { path = "crates/pzcore-core" }
+pzcore-chunk  = { path = "crates/pzcore-chunk" }
+pzcore-sim    = { path = "crates/pzcore-sim" }
+pzcore-render = { path = "crates/pzcore-render" }
 
 bevy_app   = "0.20.1"
 bevy_ecs   = "0.20.1"
 bevy_tasks = { version = "0.20.1", features = ["multi_threaded"] }
 bevy_math  = "0.20.1"
+
+crossbeam-channel = "0.5.17"
+crc32fast = "1.4"
+wide = "1.7.1"
+
+windows-sys = { version = "0.101.0", features = [
+    "Win32_Foundation",
+    "Win32_System_Threading",
+] }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "unwind"
+incremental = false

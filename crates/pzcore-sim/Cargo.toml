@@ -1,0 +1,14 @@
+[package]
+name = "pzcore-sim"
+edition.workspace = true
+authors.workspace = true
+version.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[dependencies]
+pzcore-abi.workspace = true
+pzcore-core.workspace = true
+bevy_ecs.workspace = true
+bevy_math.workspace = true
+wide.workspace = true

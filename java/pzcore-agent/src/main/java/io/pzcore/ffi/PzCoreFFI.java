@@ -20,6 +20,11 @@ public final class PzCoreFFI {
     private static final MethodHandle GREET;
     private static final MethodHandle FREE;
 
+    private static final MethodHandle CHUNK_CACHE_GET;
+    private static final MethodHandle CHUNK_READ_CACHED;
+    private static final MethodHandle CHUNK_CACHE_INVALIDATE;
+    private static final MethodHandle CHUNK_CACHE_STATS;
+
     static {
         Path dll = NativeLoader.extract();
         SymbolLookup lookup = SymbolLookup.libraryLookup(dll, ARENA);
@@ -49,6 +54,47 @@ public final class PzCoreFFI {
         FREE = LINKER.downcallHandle(
             lookup.find("pzcore_free_string").orElseThrow(),
             FunctionDescriptor.ofVoid(ValueLayout.ADDRESS)
+        );
+
+        CHUNK_CACHE_GET = LINKER.downcallHandle(
+            lookup.find("pzcore_chunk_cache_get").orElseThrow(),
+            FunctionDescriptor.of(
+                ValueLayout.JAVA_INT,
+                ValueLayout.JAVA_LONG,
+                ValueLayout.JAVA_INT,
+                ValueLayout.JAVA_INT,
+                ValueLayout.ADDRESS,
+                ValueLayout.JAVA_INT
+            )
+        );
+
+        CHUNK_READ_CACHED = LINKER.downcallHandle(
+            lookup.find("pzcore_chunk_read_cached").orElseThrow(),
+            FunctionDescriptor.of(
+                ValueLayout.JAVA_INT,
+                ValueLayout.JAVA_LONG,
+                ValueLayout.JAVA_INT,
+                ValueLayout.JAVA_INT,
+                ValueLayout.ADDRESS,
+                ValueLayout.ADDRESS,
+                ValueLayout.JAVA_INT
+            )
+        );
+
+        CHUNK_CACHE_INVALIDATE = LINKER.downcallHandle(
+            lookup.find("pzcore_chunk_cache_invalidate").orElseThrow(),
+            FunctionDescriptor.ofVoid(
+                ValueLayout.JAVA_INT,
+                ValueLayout.JAVA_INT
+            )
+        );
+
+        CHUNK_CACHE_STATS = LINKER.downcallHandle(
+            lookup.find("pzcore_chunk_cache_stats").orElseThrow(),
+            FunctionDescriptor.of(
+                ValueLayout.JAVA_INT,
+                ValueLayout.ADDRESS
+            )
         );
     }
 
@@ -81,6 +127,67 @@ public final class PzCoreFFI {
             } finally {
                 FREE.invokeExact(cOut);
             }
+        } catch (Throwable t) {
+            throw new RuntimeException(t);
+        }
+    }
+
+    /** @return bytes copied, -1 on cache miss, or another negative error. */
+    public static int chunkCacheGet(
+        long scope,
+        int wx,
+        int wy,
+        MemorySegment out,
+        int length
+    ) {
+        try {
+            return (int) CHUNK_CACHE_GET.invokeExact(scope, wx, wy, out, length);
+        } catch (Throwable t) {
+            throw new RuntimeException(t);
+        }
+    }
+
+    /** Read through the native cache; returns bytes copied or a negative error. */
+    public static int chunkReadCached(
+        long scope,
+        int wx,
+        int wy,
+        String path,
+        MemorySegment out,
+        int length
+    ) {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment cPath = arena.allocateFrom(path);
+            return (int) CHUNK_READ_CACHED.invokeExact(
+                scope, wx, wy, cPath, out, length
+            );
+        } catch (Throwable t) {
+            throw new RuntimeException(t);
+        }
+    }
+
+    public static void chunkCacheInvalidate(int wx, int wy) {
+        try {
+            CHUNK_CACHE_INVALIDATE.invokeExact(wx, wy);
+        } catch (Throwable t) {
+            throw new RuntimeException(t);
+        }
+    }
+
+    /** [0] hits, [1] misses, [2] prefetched, [3] cache bytes, [4] entries. */
+    public static long[] chunkCacheStats() {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment out = arena.allocate(ValueLayout.JAVA_LONG, 5);
+            int rc = (int) CHUNK_CACHE_STATS.invokeExact(out);
+            if (rc != 0) {
+                throw new IllegalStateException("chunk stats failed: " + rc);
+            }
+
+            long[] result = new long[5];
+            for (int i = 0; i < 5; i++) {
+                result[i] = out.getAtIndex(ValueLayout.JAVA_LONG, i);
+            }
+            return result;
         } catch (Throwable t) {
             throw new RuntimeException(t);
         }

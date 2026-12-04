@@ -1,41 +1,38 @@
 package io.pzcore;
 
 import io.pzcore.ffi.PzCoreFFI;
-import java.io.IOException;
 import java.lang.instrument.Instrumentation;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 
 public final class PzCoreAgent {
     private PzCoreAgent() {}
 
     public static void premain(String args, Instrumentation inst) {
-        log("[PzCore] premain on " + Thread.currentThread().getName());
+        PzCoreLog.info("agent starting on " + Thread.currentThread().getName());
 
         int abi = PzCoreFFI.abiVersion();
-        log("[PzCore] native ABI = " + abi);
+        PzCoreLog.info("native ABI = " + abi);
         if (abi != PzCoreFFI.ABI_VERSION) {
             throw new IllegalStateException("PzCore ABI mismatch: " + abi);
         }
 
-        log("[PzCore] native add = " + PzCoreFFI.add(20, 22));
-        log("[PzCore] native greet = " + PzCoreFFI.greet("agent"));
-    }
+        PzCoreLog.info("native add = " + PzCoreFFI.add(20, 22));
+        PzCoreLog.info("native greet = " + PzCoreFFI.greet("agent"));
 
-    private static void log(String message) {
-        System.out.println(message);
-        try {
-            Path file = Path.of(System.getProperty("user.home"), "Zomboid", "PzCore-agent.log");
-            Files.createDirectories(file.getParent());
-            Files.writeString(
-                file,
-                message + System.lineSeparator(),
-                StandardOpenOption.CREATE,
-                StandardOpenOption.APPEND
-            );
-        } catch (IOException ignored) {
-            // The agent must not fail just because the log file is unavailable.
+        inst.addTransformer(new GamePatchTransformer(), false);
+
+        // IsoChunk is normally not loaded this early, but retransform it if it is.
+        for (Class<?> type : inst.getAllLoadedClasses()) {
+            if ("zombie.iso.IsoChunk".equals(type.getName())) {
+                try {
+                    inst.retransformClasses(type);
+                    PzCoreLog.info("retransformed early-loaded IsoChunk");
+                } catch (Throwable t) {
+                    PzCoreLog.warn("early IsoChunk retransform failed: " + t);
+                }
+                break;
+            }
         }
+
+        PzCoreLog.info("chunk cache transformer armed");
     }
 }

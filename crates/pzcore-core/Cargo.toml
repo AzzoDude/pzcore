@@ -1,0 +1,15 @@
+[package]
+name = "pzcore-core"
+edition.workspace = true
+authors.workspace = true
+version.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[dependencies]
+pzcore-abi.workspace = true
+bevy_tasks.workspace = true
+crossbeam-channel.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true

@@ -32,3 +32,36 @@ pub extern "C" fn pzcore_free_string(ptr: *mut c_char) {
         unsafe { drop(CString::from_raw(ptr)); }
     }
 }
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pzcore_chunk_cache_get(
+    scope: i64,
+    wx: i32,
+    wy: i32,
+    out: *mut u8,
+    capacity: u32,
+) -> i32 {
+    pzcore_chunk::cache::pzcore_chunk_cache_get(scope, wx, wy, out, capacity)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pzcore_chunk_read_cached(
+    scope: i64,
+    wx: i32,
+    wy: i32,
+    path: *const c_char,
+    out: *mut u8,
+    capacity: u32,
+) -> i32 {
+    pzcore_chunk::cache::pzcore_chunk_read_cached(scope, wx, wy, path, out, capacity)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pzcore_chunk_cache_invalidate(wx: i32, wy: i32) {
+    pzcore_chunk::cache::pzcore_chunk_cache_invalidate(wx, wy);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pzcore_chunk_cache_stats(out: *mut u64) -> i32 {
+    pzcore_chunk::cache::pzcore_chunk_cache_stats(out)
+}
