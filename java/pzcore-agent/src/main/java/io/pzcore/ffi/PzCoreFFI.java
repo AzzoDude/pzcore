@@ -19,6 +19,10 @@ public final class PzCoreFFI {
     private static final MethodHandle PLUGIN_COUNT;
     private static final MethodHandle PLUGIN_DESCRIBE;
 
+    private static final MethodHandle LOAD_START;
+    private static final MethodHandle LOAD_STATS;
+    private static final MethodHandle LOAD_PATH_SCOPE;
+
     private static final MethodHandle CHUNK_CACHE_GET;
     private static final MethodHandle CHUNK_READ_CACHED;
     private static final MethodHandle CHUNK_CACHE_PUT;
@@ -46,6 +50,31 @@ public final class PzCoreFFI {
                 ValueLayout.JAVA_INT,
                 ValueLayout.ADDRESS,
                 ValueLayout.JAVA_INT
+            )
+        );
+
+        LOAD_START = LINKER.downcallHandle(
+            lookup.find("pzcore_load_start").orElseThrow(),
+            FunctionDescriptor.of(
+                ValueLayout.JAVA_INT,
+                ValueLayout.ADDRESS,
+                ValueLayout.ADDRESS
+            )
+        );
+
+        LOAD_STATS = LINKER.downcallHandle(
+            lookup.find("pzcore_load_stats").orElseThrow(),
+            FunctionDescriptor.of(
+                ValueLayout.JAVA_INT,
+                ValueLayout.ADDRESS
+            )
+        );
+
+        LOAD_PATH_SCOPE = LINKER.downcallHandle(
+            lookup.find("pzcore_load_path_scope").orElseThrow(),
+            FunctionDescriptor.of(
+                ValueLayout.JAVA_LONG,
+                ValueLayout.ADDRESS
             )
         );
 
@@ -149,6 +178,44 @@ public final class PzCoreFFI {
     ) {
         try {
             return (int) PLUGIN_DESCRIBE.invokeExact(index, out, capacity);
+        } catch (Throwable t) {
+            throw new RuntimeException(t);
+        }
+    }
+
+    public static int loadStart(String gameDir, String homeDir) {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment game = arena.allocateFrom(gameDir);
+            MemorySegment home = arena.allocateFrom(homeDir);
+            return (int) LOAD_START.invokeExact(game, home);
+        } catch (Throwable t) {
+            throw new RuntimeException(t);
+        }
+    }
+
+    /** [0] chunks, [1] chunk bytes, [2] files, [3] file bytes, [4] map ms, [5] media ms. */
+    public static long[] loadStats() {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment out = arena.allocate(ValueLayout.JAVA_LONG, 6);
+            int rc = (int) LOAD_STATS.invokeExact(out);
+            if (rc != 0) {
+                throw new IllegalStateException("load stats failed: " + rc);
+            }
+
+            long[] result = new long[6];
+            for (int i = 0; i < 6; i++) {
+                result[i] = out.getAtIndex(ValueLayout.JAVA_LONG, i);
+            }
+            return result;
+        } catch (Throwable t) {
+            throw new RuntimeException(t);
+        }
+    }
+
+    public static long loadPathScope(String path) {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment cPath = arena.allocateFrom(path);
+            return (long) LOAD_PATH_SCOPE.invokeExact(cPath);
         } catch (Throwable t) {
             throw new RuntimeException(t);
         }

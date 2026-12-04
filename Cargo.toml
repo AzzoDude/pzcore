@@ -14,11 +14,17 @@ repository   = "https://github.com/AzzoDude/pzcore"
 pzcore-abi    = { path = "crates/pzcore-abi" }
 pzcore-core   = { path = "crates/pzcore-core" }
 pzcore-chunk  = { path = "crates/pzcore-chunk" }
+pzcore-load   = { path = "crates/pzcore-load" }
 pzcore-sim    = { path = "crates/pzcore-sim" }
 pzcore-render = { path = "crates/pzcore-render" }
 
 crossbeam-channel = "0.5.17"
 crc32fast = "1.4"
+
+windows-sys = { version = "0.101.0", features = [
+    "Win32_Foundation",
+    "Win32_System_Threading",
+] }
 
 [profile.release]
 opt-level = 3

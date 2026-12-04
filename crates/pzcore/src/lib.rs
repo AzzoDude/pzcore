@@ -4,8 +4,10 @@ use pzcore_abi::{
     ABI_VERSION, PZ_ERR_ARG, PZ_ERR_CAPACITY, PZ_ERR_NOT_READY, PZ_ERR_PANIC,
 };
 use pzcore_chunk::ChunkCache;
-use std::ffi::c_char;
+use pzcore_load::LoadService;
+use std::ffi::{CStr, c_char};
 use std::panic::catch_unwind;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 #[unsafe(no_mangle)]
@@ -53,6 +55,59 @@ pub extern "C" fn pzcore_plugin_describe(
 
 fn chunk_cache() -> Option<&'static Arc<ChunkCache>> {
     app::app().service::<Arc<ChunkCache>>()
+}
+
+fn load_service() -> Option<&'static Arc<LoadService>> {
+    app::app().service::<Arc<LoadService>>()
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pzcore_load_start(
+    game_dir: *const c_char,
+    home_dir: *const c_char,
+) -> i32 {
+    catch_unwind(|| {
+        if game_dir.is_null() || home_dir.is_null() {
+            return PZ_ERR_ARG;
+        }
+
+        let game_dir = unsafe { CStr::from_ptr(game_dir) }.to_string_lossy();
+        let home_dir = unsafe { CStr::from_ptr(home_dir) }.to_string_lossy();
+
+        let Some(service) = load_service() else {
+            return PZ_ERR_NOT_READY;
+        };
+
+        if service.start(
+            PathBuf::from(game_dir.as_ref()),
+            PathBuf::from(home_dir.as_ref()),
+        ) {
+            pzcore_abi::PZ_OK
+        } else {
+            PZ_ERR_NOT_READY
+        }
+    })
+    .unwrap_or(PZ_ERR_PANIC)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pzcore_load_stats(out: *mut u64) -> i32 {
+    catch_unwind(|| match load_service() {
+        Some(service) => service.write_stats(out),
+        None => PZ_ERR_NOT_READY,
+    })
+    .unwrap_or(PZ_ERR_PANIC)
+}
+
+/// Diagnostic helper: returns the same FNV-1a scope Java uses for a path.
+#[unsafe(no_mangle)]
+pub extern "C" fn pzcore_load_path_scope(path: *const c_char) -> i64 {
+    if path.is_null() {
+        return 0;
+    }
+
+    let path = unsafe { CStr::from_ptr(path) }.to_string_lossy();
+    pzcore_load::text_scope(&path)
 }
 
 #[unsafe(no_mangle)]

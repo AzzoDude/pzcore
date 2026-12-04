@@ -1,5 +1,6 @@
 use pzcore_chunk::ChunkPlugin;
 use pzcore_core::App;
+use pzcore_load::LoadPlugin;
 use pzcore_render::RenderPlugin;
 use pzcore_sim::SimPlugin;
 use std::sync::OnceLock;
@@ -14,6 +15,7 @@ pub fn app() -> &'static App {
     APP.get_or_init(|| {
         let mut app = App::new();
         app.add_plugin(ChunkPlugin)
+            .add_plugin(LoadPlugin)
             .add_plugin(SimPlugin)
             .add_plugin(RenderPlugin);
         app

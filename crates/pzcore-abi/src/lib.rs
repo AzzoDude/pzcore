@@ -3,7 +3,7 @@
 //! Every feature crate implements [`AbiPlugin`]. The application assembly in
 //! the `pzcore` cdylib registers those plugins and keeps the C exports flat.
 
-use std::any::Any;
+use std::any::{Any, TypeId};
 
 /// Version of the exported C ABI. Bump only when an existing export changes.
 pub const ABI_VERSION: u32 = 1;
@@ -32,6 +32,10 @@ pub struct PluginInfo {
 /// interior mutability; the app itself is immutable after construction.
 pub trait PluginHost {
     fn add_service(&mut self, service: Box<dyn Any + Send + Sync>);
+
+    /// Read a service registered by an earlier plugin (for dependencies
+    /// such as LoadPlugin reading the loaded ChunkCache).
+    fn get_service(&self, type_id: TypeId) -> Option<&(dyn Any + Send + Sync)>;
 }
 
 /// Contract implemented once by every feature crate.

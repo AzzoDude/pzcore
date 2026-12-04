@@ -194,6 +194,24 @@ impl ChunkCache {
         length
     }
 
+    /// Read a chunk file during startup prefetch and cache it if valid.
+    pub fn preload_file(&self, scope: i64, wx: i32, wy: i32, path: &Path) -> bool {
+        let Ok(data) = fs::read(path) else {
+            return false;
+        };
+
+        if data.len() > 64 * 1024 * 1024 || !valid_chunk(&data) {
+            return false;
+        }
+
+        if self.insert(scope, wx, wy, data, self.epoch()) {
+            self.prefetched.fetch_add(1, Ordering::Relaxed);
+            true
+        } else {
+            false
+        }
+    }
+
     pub fn put(
         &self,
         scope: i64,

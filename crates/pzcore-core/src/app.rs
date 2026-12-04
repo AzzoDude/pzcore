@@ -52,6 +52,10 @@ impl PluginHost for App {
             panic!("duplicate service registered in PzCore App");
         }
     }
+
+    fn get_service(&self, type_id: TypeId) -> Option<&(dyn Any + Send + Sync)> {
+        self.services.get(&type_id).map(|service| service.as_ref())
+    }
 }
 
 #[cfg(test)]
