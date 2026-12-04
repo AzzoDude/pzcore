@@ -20,8 +20,9 @@ import java.util.concurrent.atomic.AtomicLong;
  * chunk from the native cache. Any native failure falls back to the stock Java
  * file read instead of escaping into the game.
  *
- * SafeWrite keeps its stock body and invalidates the cache before the write
- * lock is released.
+ * SafeWrite keeps its stock body. Before the write lock is released, the hook
+ * clears the old entry and caches the exact bytes that were just saved, so a
+ * reload does not have to read the file again.
  */
 public final class PzCoreHooks {
     private static final int MAX_CHUNK_BYTES = 8 * 1024 * 1024;
@@ -135,6 +136,62 @@ public final class PzCoreHooks {
         } catch (Throwable t) {
             if (ERROR_LOGGED.compareAndSet(false, true)) {
                 PzCoreLog.warn("chunk cache invalidate failed: " + t);
+            }
+        }
+    }
+
+    /**
+     * Called from IsoChunk.SafeWrite while the chunk write lock is still held,
+     * after the file has been written and closed.
+     *
+     * Keeping the exact serialized bytes avoids a disk read when the chunk is
+     * loaded again. The old entry is dropped first, and the file length must
+     * match the buffer being saved, so a failed/partial write is never cached.
+     */
+    public static void onChunkWritten(int wx, int wy, ByteBuffer bb) {
+        if (!enabled) {
+            return;
+        }
+
+        try {
+            PzCoreFFI.chunkCacheInvalidate(wx, wy);
+
+            if (bb == null || !bb.hasArray()) {
+                return;
+            }
+
+            int length = bb.position();
+            if (length <= 0 || length > MAX_CHUNK_BYTES) {
+                return;
+            }
+
+            ensureReflection();
+
+            File file;
+            try {
+                file = chunkFile(wx, wy);
+            } catch (Exception e) {
+                return;
+            }
+
+            if (file == null || !file.isFile() || file.length() != length) {
+                return;
+            }
+
+            MemorySegment scratch = SCRATCH.get();
+            MemorySegment.copy(
+                bb.array(), 0, scratch, ValueLayout.JAVA_BYTE, 0, length
+            );
+
+            int rc = PzCoreFFI.chunkCachePut(
+                scopeOf(file), wx, wy, scratch, length
+            );
+            if (rc != 0 && ERROR_LOGGED.compareAndSet(false, true)) {
+                PzCoreLog.warn("chunk cache put rejected rc=" + rc);
+            }
+        } catch (Throwable t) {
+            if (ERROR_LOGGED.compareAndSet(false, true)) {
+                PzCoreLog.warn("chunk cache put failed: " + t);
             }
         }
     }
@@ -305,6 +362,7 @@ public final class PzCoreHooks {
                 "chunk cache hits=" + stats[0]
                     + " misses=" + stats[1]
                     + " prefetched=" + stats[2]
+                    + " saved=" + stats[5]
                     + " bytes=" + stats[3]
                     + " entries=" + stats[4]
             );

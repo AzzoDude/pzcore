@@ -8,11 +8,5 @@ repository.workspace = true
 
 [dependencies]
 pzcore-abi.workspace = true
-pzcore-core.workspace = true
-bevy_tasks.workspace = true
 crossbeam-channel.workspace = true
 crc32fast.workspace = true
-wide.workspace = true
-
-[target.'cfg(windows)'.dependencies]
-windows-sys.workspace = true

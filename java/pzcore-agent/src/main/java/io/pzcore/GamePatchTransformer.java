@@ -16,7 +16,8 @@ import org.objectweb.asm.tree.VarInsnNode;
  * Minimal runtime patch for the chunk I/O path.
  *
  * SafeRead is replaced with PzCoreHooks.safeRead (cache + Java fallback).
- * SafeWrite keeps its stock body and invalidates the cache first.
+ * SafeWrite keeps its stock body; before unlocking, the written bytes are
+ * handed to the cache so a reload can use them instead of reading the file.
  */
 public final class GamePatchTransformer implements ClassFileTransformer {
     private static final String TARGET = "zombie/iso/IsoChunk";
@@ -53,7 +54,7 @@ public final class GamePatchTransformer implements ClassFileTransformer {
                 } else if ("SafeWrite".equals(method.name)
                     && SAFE_WRITE_DESC.equals(method.desc)) {
                     prependInvalidation(method);
-                    invalidateAtWriteUnlock(method);
+                    instrumentWriteUnlock(method);
                     patchedWrite = true;
                 }
             }
@@ -118,10 +119,11 @@ public final class GamePatchTransformer implements ClassFileTransformer {
     }
 
     /**
-     * Also clear the cache while the write lock is still held, so a reader
-     * cannot observe a stale entry after the lock is released.
+     * Runs while the chunk write lock is still held, after the file was written
+     * and closed. The hook clears the old entry and caches the exact bytes that
+     * were just saved (if the file length matches).
      */
-    private static void invalidateAtWriteUnlock(MethodNode method) {
+    private static void instrumentWriteUnlock(MethodNode method) {
         for (org.objectweb.asm.tree.AbstractInsnNode insn
             : method.instructions.toArray()) {
             if (!(insn instanceof MethodInsnNode call)) {
@@ -137,11 +139,12 @@ public final class GamePatchTransformer implements ClassFileTransformer {
             InsnList code = new InsnList();
             code.add(new VarInsnNode(Opcodes.ILOAD, 0));
             code.add(new VarInsnNode(Opcodes.ILOAD, 1));
+            code.add(new VarInsnNode(Opcodes.ALOAD, 2));
             code.add(new MethodInsnNode(
                 Opcodes.INVOKESTATIC,
                 "io/pzcore/PzCoreHooks",
-                "invalidateCachedChunk",
-                "(II)V",
+                "onChunkWritten",
+                "(IILjava/nio/ByteBuffer;)V",
                 false
             ));
 

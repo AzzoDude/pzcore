@@ -1,36 +1,58 @@
-use std::ffi::{c_char, CStr, CString};
+mod app;
+
+use pzcore_abi::{
+    ABI_VERSION, PZ_ERR_ARG, PZ_ERR_CAPACITY, PZ_ERR_NOT_READY, PZ_ERR_PANIC,
+};
+use pzcore_chunk::ChunkCache;
+use std::ffi::c_char;
 use std::panic::catch_unwind;
+use std::sync::Arc;
 
 #[unsafe(no_mangle)]
 pub extern "C" fn pzcore_abi_version() -> i32 {
-    1
+    ABI_VERSION as i32
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn pzcore_add(a: i32, b: i32) -> i32 {
-    a.saturating_add(b)
+pub extern "C" fn pzcore_plugin_count() -> u32 {
+    catch_unwind(|| app::app().plugins().len() as u32).unwrap_or(0)
 }
 
+/// Writes `"name vN abiN"` as NUL-terminated UTF-8 and returns the text length.
 #[unsafe(no_mangle)]
-pub extern "C" fn pzcore_greet(name: *const c_char) -> *mut c_char {
-    let result = catch_unwind(|| {
-        if name.is_null() {
-            return std::ptr::null_mut();
+pub extern "C" fn pzcore_plugin_describe(
+    index: u32,
+    out: *mut c_char,
+    capacity: u32,
+) -> i32 {
+    catch_unwind(|| {
+        if out.is_null() {
+            return PZ_ERR_ARG;
         }
-        let name = unsafe { CStr::from_ptr(name) }.to_string_lossy();
-        match CString::new(format!("Hello, {name}")) {
-            Ok(value) => value.into_raw(),
-            Err(_) => std::ptr::null_mut(),
+
+        let Some(info) = app::app().plugins().get(index as usize) else {
+            return PZ_ERR_ARG;
+        };
+
+        let text = format!("{} v{} abi{}", info.name, info.version, info.abi_version);
+        let bytes = text.as_bytes();
+
+        if bytes.len() + 1 > capacity as usize {
+            return PZ_ERR_CAPACITY;
         }
-    });
-    result.unwrap_or(std::ptr::null_mut())
+
+        unsafe {
+            std::ptr::copy_nonoverlapping(bytes.as_ptr(), out.cast::<u8>(), bytes.len());
+            *out.add(bytes.len()) = 0;
+        }
+
+        bytes.len() as i32
+    })
+    .unwrap_or(PZ_ERR_PANIC)
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn pzcore_free_string(ptr: *mut c_char) {
-    if !ptr.is_null() {
-        unsafe { drop(CString::from_raw(ptr)); }
-    }
+fn chunk_cache() -> Option<&'static Arc<ChunkCache>> {
+    app::app().service::<Arc<ChunkCache>>()
 }
 
 #[unsafe(no_mangle)]
@@ -41,7 +63,11 @@ pub extern "C" fn pzcore_chunk_cache_get(
     out: *mut u8,
     capacity: u32,
 ) -> i32 {
-    pzcore_chunk::cache::pzcore_chunk_cache_get(scope, wx, wy, out, capacity)
+    catch_unwind(|| match chunk_cache() {
+        Some(cache) => cache.get(scope, wx, wy, out, capacity),
+        None => PZ_ERR_NOT_READY,
+    })
+    .unwrap_or(PZ_ERR_PANIC)
 }
 
 #[unsafe(no_mangle)]
@@ -53,15 +79,42 @@ pub extern "C" fn pzcore_chunk_read_cached(
     out: *mut u8,
     capacity: u32,
 ) -> i32 {
-    pzcore_chunk::cache::pzcore_chunk_read_cached(scope, wx, wy, path, out, capacity)
+    catch_unwind(|| match chunk_cache() {
+        Some(cache) => cache.read_cached(scope, wx, wy, path, out, capacity),
+        None => PZ_ERR_NOT_READY,
+    })
+    .unwrap_or(PZ_ERR_PANIC)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pzcore_chunk_cache_put(
+    scope: i64,
+    wx: i32,
+    wy: i32,
+    data: *const u8,
+    length: u32,
+) -> i32 {
+    catch_unwind(|| match chunk_cache() {
+        Some(cache) => cache.put(scope, wx, wy, data, length),
+        None => PZ_ERR_NOT_READY,
+    })
+    .unwrap_or(PZ_ERR_PANIC)
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn pzcore_chunk_cache_invalidate(wx: i32, wy: i32) {
-    pzcore_chunk::cache::pzcore_chunk_cache_invalidate(wx, wy);
+    let _ = catch_unwind(|| {
+        if let Some(cache) = chunk_cache() {
+            cache.invalidate(wx, wy);
+        }
+    });
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn pzcore_chunk_cache_stats(out: *mut u64) -> i32 {
-    pzcore_chunk::cache::pzcore_chunk_cache_stats(out)
+    catch_unwind(|| match chunk_cache() {
+        Some(cache) => cache.stats(out),
+        None => PZ_ERR_NOT_READY,
+    })
+    .unwrap_or(PZ_ERR_PANIC)
 }

@@ -15,8 +15,7 @@ public final class PzCoreAgent {
             throw new IllegalStateException("PzCore ABI mismatch: " + abi);
         }
 
-        PzCoreLog.info("native add = " + PzCoreFFI.add(20, 22));
-        PzCoreLog.info("native greet = " + PzCoreFFI.greet("agent"));
+        PzCoreLog.info("plugins = " + String.join(", ", PzCoreFFI.plugins()));
 
         inst.addTransformer(new GamePatchTransformer(), false);
 

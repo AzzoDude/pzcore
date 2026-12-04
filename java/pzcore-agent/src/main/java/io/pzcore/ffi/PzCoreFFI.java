@@ -16,12 +16,12 @@ public final class PzCoreFFI {
     private static final Arena ARENA = Arena.ofShared();
 
     private static final MethodHandle ABI;
-    private static final MethodHandle ADD;
-    private static final MethodHandle GREET;
-    private static final MethodHandle FREE;
+    private static final MethodHandle PLUGIN_COUNT;
+    private static final MethodHandle PLUGIN_DESCRIBE;
 
     private static final MethodHandle CHUNK_CACHE_GET;
     private static final MethodHandle CHUNK_READ_CACHED;
+    private static final MethodHandle CHUNK_CACHE_PUT;
     private static final MethodHandle CHUNK_CACHE_INVALIDATE;
     private static final MethodHandle CHUNK_CACHE_STATS;
 
@@ -34,26 +34,19 @@ public final class PzCoreFFI {
             FunctionDescriptor.of(ValueLayout.JAVA_INT)
         );
 
-        ADD = LINKER.downcallHandle(
-            lookup.find("pzcore_add").orElseThrow(),
+        PLUGIN_COUNT = LINKER.downcallHandle(
+            lookup.find("pzcore_plugin_count").orElseThrow(),
+            FunctionDescriptor.of(ValueLayout.JAVA_INT)
+        );
+
+        PLUGIN_DESCRIBE = LINKER.downcallHandle(
+            lookup.find("pzcore_plugin_describe").orElseThrow(),
             FunctionDescriptor.of(
                 ValueLayout.JAVA_INT,
                 ValueLayout.JAVA_INT,
+                ValueLayout.ADDRESS,
                 ValueLayout.JAVA_INT
             )
-        );
-
-        GREET = LINKER.downcallHandle(
-            lookup.find("pzcore_greet").orElseThrow(),
-            FunctionDescriptor.of(
-                ValueLayout.ADDRESS,
-                ValueLayout.ADDRESS
-            )
-        );
-
-        FREE = LINKER.downcallHandle(
-            lookup.find("pzcore_free_string").orElseThrow(),
-            FunctionDescriptor.ofVoid(ValueLayout.ADDRESS)
         );
 
         CHUNK_CACHE_GET = LINKER.downcallHandle(
@@ -76,6 +69,18 @@ public final class PzCoreFFI {
                 ValueLayout.JAVA_INT,
                 ValueLayout.JAVA_INT,
                 ValueLayout.ADDRESS,
+                ValueLayout.ADDRESS,
+                ValueLayout.JAVA_INT
+            )
+        );
+
+        CHUNK_CACHE_PUT = LINKER.downcallHandle(
+            lookup.find("pzcore_chunk_cache_put").orElseThrow(),
+            FunctionDescriptor.of(
+                ValueLayout.JAVA_INT,
+                ValueLayout.JAVA_LONG,
+                ValueLayout.JAVA_INT,
+                ValueLayout.JAVA_INT,
                 ValueLayout.ADDRESS,
                 ValueLayout.JAVA_INT
             )
@@ -108,25 +113,42 @@ public final class PzCoreFFI {
         }
     }
 
-    public static int add(int a, int b) {
+    public static int pluginCount() {
         try {
-            return (int) ADD.invokeExact(a, b);
+            return (int) PLUGIN_COUNT.invokeExact();
         } catch (Throwable t) {
             throw new RuntimeException(t);
         }
     }
 
-    public static String greet(String name) {
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment cName = arena.allocateFrom(name);
-            MemorySegment cOut = (MemorySegment) GREET.invokeExact(cName);
-            if (cOut.equals(MemorySegment.NULL)) return null;
+    public static String[] plugins() {
+        int count = pluginCount();
+        String[] result = new String[Math.max(count, 0)];
 
-            try {
-                return cOut.reinterpret(1024).getString(0);
-            } finally {
-                FREE.invokeExact(cOut);
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment buffer = arena.allocate(128);
+
+            for (int i = 0; i < result.length; i++) {
+                int length = pluginDescribe(i, buffer, 128);
+                if (length < 0) {
+                    result[i] = "plugin#" + i + " err=" + length;
+                    continue;
+                }
+
+                result[i] = buffer.reinterpret(length + 1L).getString(0);
             }
+        }
+
+        return result;
+    }
+
+    private static int pluginDescribe(
+        int index,
+        MemorySegment out,
+        int capacity
+    ) {
+        try {
+            return (int) PLUGIN_DESCRIBE.invokeExact(index, out, capacity);
         } catch (Throwable t) {
             throw new RuntimeException(t);
         }
@@ -166,6 +188,20 @@ public final class PzCoreFFI {
         }
     }
 
+    public static int chunkCachePut(
+        long scope,
+        int wx,
+        int wy,
+        MemorySegment data,
+        int length
+    ) {
+        try {
+            return (int) CHUNK_CACHE_PUT.invokeExact(scope, wx, wy, data, length);
+        } catch (Throwable t) {
+            throw new RuntimeException(t);
+        }
+    }
+
     public static void chunkCacheInvalidate(int wx, int wy) {
         try {
             CHUNK_CACHE_INVALIDATE.invokeExact(wx, wy);
@@ -174,17 +210,17 @@ public final class PzCoreFFI {
         }
     }
 
-    /** [0] hits, [1] misses, [2] prefetched, [3] cache bytes, [4] entries. */
+    /** [0] hits, [1] misses, [2] prefetched, [3] bytes, [4] entries, [5] saved. */
     public static long[] chunkCacheStats() {
         try (Arena arena = Arena.ofConfined()) {
-            MemorySegment out = arena.allocate(ValueLayout.JAVA_LONG, 5);
+            MemorySegment out = arena.allocate(ValueLayout.JAVA_LONG, 6);
             int rc = (int) CHUNK_CACHE_STATS.invokeExact(out);
             if (rc != 0) {
                 throw new IllegalStateException("chunk stats failed: " + rc);
             }
 
-            long[] result = new long[5];
-            for (int i = 0; i < 5; i++) {
+            long[] result = new long[6];
+            for (int i = 0; i < 6; i++) {
                 result[i] = out.getAtIndex(ValueLayout.JAVA_LONG, i);
             }
             return result;

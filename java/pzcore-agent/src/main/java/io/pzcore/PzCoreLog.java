@@ -63,17 +63,22 @@ public final class PzCoreLog {
 
     private static void write(String level, String message) {
         String line = "[PzCore] " + level + " " + message;
-        System.out.println(line);
-        writeFile(line);
-
         Method method = gameLog;
+
+        // Once attached, PZ's logger already echoes to stdout/console.txt.
+        // Writing to both sinks duplicates every line.
         if (method != null) {
             try {
                 method.invoke(null, line);
+                writeFile(line);
+                return;
             } catch (Throwable ignored) {
-                // Never let logging break the game.
+                // Fall back to the early sinks.
             }
         }
+
+        System.out.println(line);
+        writeFile(line);
     }
 
     private static void writeFile(String line) {

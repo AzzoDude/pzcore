@@ -16,3 +16,4 @@ pzcore-abi.workspace = true
 pzcore-core.workspace = true
 pzcore-chunk.workspace = true
 pzcore-sim.workspace = true
+pzcore-render.workspace = true
