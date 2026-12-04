@@ -53,6 +53,7 @@ public final class PzCoreTileCache {
     private static boolean attempted;
     private static boolean loaded;
     private static boolean saved;
+    private static boolean tainted;
 
     private PzCoreTileCache() {}
 
@@ -68,7 +69,20 @@ public final class PzCoreTileCache {
             return false;
         }
 
+        // A new IsoWorld means a new load. Re-arm before the attempted check,
+        // otherwise the second load in one process keeps the first miss state.
+        refreshWorld();
+
         if (!isBasePropertyFile(filename)) {
+            // A mod can override one of the seven names. Never skip or cache
+            // in that case, otherwise the vanilla cache would mask the mod.
+            if (BASE_FILE_NAMES.contains(fileName(filename))) {
+                tainted = true;
+            }
+            return false;
+        }
+
+        if (tainted) {
             return false;
         }
 
@@ -76,15 +90,6 @@ public final class PzCoreTileCache {
             beginLoad();
         }
         return loaded;
-    }
-
-    /** Called after a property file was parsed; saves once the base pass ends. */
-    public static synchronized void afterPropertyFile(String filename) {
-        if (ENABLED && !saved && attempted && !loaded
-            && isBasePropertyFile(filename)
-            && "jumbo_trees.tiles".equals(fileName(filename))) {
-            save();
-        }
     }
 
     private static boolean isBasePropertyFile(String filename) {
@@ -132,7 +137,7 @@ public final class PzCoreTileCache {
 
     /** Called before mod tile definitions are parsed. */
     public static synchronized void save() {
-        if (!ENABLED || loaded || !attempted || saved) {
+        if (!ENABLED || loaded || !attempted || saved || tainted) {
             return;
         }
 
@@ -176,6 +181,7 @@ public final class PzCoreTileCache {
             attempted = false;
             loaded = false;
             saved = false;
+            tainted = false;
         } catch (Throwable t) {
             PzCoreLog.warn("tile cache reflection failed: " + t);
         }
@@ -190,11 +196,13 @@ public final class PzCoreTileCache {
             Files.newInputStream(CACHE_FILE)
         )) {
             if (in.readInt() != MAGIC || in.readInt() != VERSION) {
+                PzCoreLog.warn("tile cache header mismatch");
                 return false;
             }
 
             int fileCount = in.readInt();
             if (fileCount < 0 || fileCount > 4096) {
+                PzCoreLog.warn("tile cache invalid file count " + fileCount);
                 return false;
             }
 
@@ -205,6 +213,9 @@ public final class PzCoreTileCache {
 
             List<FileSig> current = scanBaseFiles();
             if (!sameFiles(files, current)) {
+                PzCoreLog.warn(
+                    "tile cache stale files=" + files.size() + "/" + current.size()
+                );
                 return false;
             }
 
@@ -246,6 +257,7 @@ public final class PzCoreTileCache {
             );
             return true;
         } catch (Throwable t) {
+            PzCoreLog.warn("tile cache load failed: " + t);
             return false;
         }
     }
@@ -403,7 +415,7 @@ public final class PzCoreTileCache {
         Class<?> world = Class.forName("zombie.iso.IsoWorld");
         worldInstanceField = world.getField("instance");
         propertyMapField = world.getField("PropertyValueMap");
-        tileImagesMethod = world.getMethod("getTileImages");
+        tileImagesMethod = world.getMethod("getTileImageNames");
     }
 
     private static void writeString(DataOutputStream out, String value)

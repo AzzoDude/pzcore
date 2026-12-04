@@ -1,16 +1,39 @@
 package io.pzcore;
 
+import java.lang.reflect.Method;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
 /**
- * Load-screen hooks. The chunk profiler proved that chunk population runs
- * after SendDone, so it was removed to keep the chunk path free of timing
- * overhead and the log free of post-load noise.
+ * Load-screen hooks.
+ *
+ * ItemPickerJava.Parse builds the loot distribution tables from Lua data. It
+ * does not depend on tile definitions or the meta grid, and its output is only
+ * used once chunks start populating, so it runs on a background thread while
+ * the main load thread parses tile definitions. The join happens before the
+ * first Lua event that could touch the same tables.
  */
 public final class PzCoreLoadProfiler {
+    private static final boolean ASYNC_ITEM_PICKER =
+        Boolean.parseBoolean(System.getProperty("pzcore.async.itempicker", "true"));
+
+    private static volatile Thread itemPickerThread;
+    private static volatile Throwable itemPickerFailure;
+    private static volatile long itemPickerNanos;
+    private static Method itemPickerParse;
+
+    private static final Map<String, Long> PHASES = new LinkedHashMap<>();
+    private static long phaseStart;
+
     private PzCoreLoadProfiler() {}
 
     public static void beginLoad() {
         PzCoreGameHooks.resetLoadState();
         PzCoreAgent.retransformIsoWorld();
+        synchronized (PHASES) {
+            PHASES.clear();
+            phaseStart = 0L;
+        }
         PzCoreLog.info("load profile begin");
     }
 
@@ -19,5 +42,118 @@ public final class PzCoreLoadProfiler {
             "load profile sendDone vehicleSkips="
                 + PzCoreGameHooks.skippedVehicleChecks()
         );
+
+        PzCoreAgent.startLoadPrefetch();
+
+        synchronized (PHASES) {
+            if (!PHASES.isEmpty()) {
+                StringBuilder line = new StringBuilder("load profile phases");
+                for (var entry : PHASES.entrySet()) {
+                    line.append(' ').append(entry.getKey())
+                        .append('=').append(entry.getValue() / 1_000_000L)
+                        .append("ms");
+                }
+                PzCoreLog.info(line.toString());
+                PHASES.clear();
+            }
+            phaseStart = 0L;
+        }
+    }
+
+    /** Starts timing the post-WorldStreamer section of IsoWorld.init. */
+    public static void startPhaseTiming() {
+        synchronized (PHASES) {
+            PHASES.clear();
+            phaseStart = System.nanoTime();
+        }
+    }
+
+    public static void mark(String phase) {
+        synchronized (PHASES) {
+            long now = System.nanoTime();
+            if (phaseStart != 0L) {
+                PHASES.put(phase, now - phaseStart);
+            }
+            phaseStart = now;
+        }
+    }
+
+    public static void startItemPickerParse() {
+        if (!ASYNC_ITEM_PICKER || isMultiplayerClient()) {
+            try {
+                parseItemPicker();
+            } catch (Throwable t) {
+                PzCoreLog.warn("item picker parse failed: " + t);
+            }
+            return;
+        }
+
+        itemPickerFailure = null;
+        itemPickerNanos = 0L;
+        Thread thread = new Thread(() -> {
+            long start = System.nanoTime();
+            try {
+                parseItemPicker();
+            } catch (Throwable t) {
+                itemPickerFailure = t;
+            } finally {
+                itemPickerNanos = System.nanoTime() - start;
+            }
+        }, "pzcore-itempicker");
+        thread.setDaemon(true);
+        itemPickerThread = thread;
+        thread.start();
+    }
+
+    public static void awaitItemPickerParse() {
+        Thread thread = itemPickerThread;
+        if (thread == null) {
+            return;
+        }
+
+        try {
+            thread.join();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        itemPickerThread = null;
+
+        long millis = itemPickerNanos / 1_000_000L;
+        if (itemPickerFailure != null) {
+            PzCoreLog.warn(
+                "item picker async failed after " + millis
+                    + "ms, retrying sync: " + itemPickerFailure
+            );
+            try {
+                parseItemPicker();
+            } catch (Throwable t) {
+                PzCoreLog.warn("item picker sync retry failed: " + t);
+            }
+            return;
+        }
+
+        if (millis >= 20L) {
+            PzCoreLog.info("item picker async=" + millis + "ms");
+        }
+    }
+
+    private static void parseItemPicker() throws Exception {
+        Method method = itemPickerParse;
+        if (method == null) {
+            method = Class.forName("zombie.inventory.ItemPickerJava")
+                .getMethod("Parse");
+            itemPickerParse = method;
+        }
+        method.invoke(null);
+    }
+
+    private static boolean isMultiplayerClient() {
+        try {
+            return Class.forName("zombie.network.GameClient")
+                .getField("client")
+                .getBoolean(null);
+        } catch (Throwable t) {
+            return false;
+        }
     }
 }

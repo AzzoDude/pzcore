@@ -5,12 +5,14 @@ import java.security.ProtectionDomain;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.FieldInsnNode;
 import org.objectweb.asm.tree.InsnList;
 import org.objectweb.asm.tree.InsnNode;
 import org.objectweb.asm.tree.JumpInsnNode;
 import org.objectweb.asm.tree.LabelNode;
+import org.objectweb.asm.tree.LdcInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.objectweb.asm.tree.VarInsnNode;
@@ -149,7 +151,17 @@ public final class GamePatchTransformer implements ClassFileTransformer {
             ClassNode node = new ClassNode();
             reader.accept(node, 0);
 
-            boolean patchedTileCache = insertTileDefCacheHook(node);
+            boolean patchedTileCache = false;
+            for (MethodNode method : node.methods) {
+                if ("LoadTileDefinitionsPropertyStrings".equals(method.name)
+                    && TILE_DEFS_DESC.equals(method.desc)
+                    && !hasTileDefSkipGuard(method)) {
+                    insertTileDefSkipGuard(method);
+                    patchedTileCache = true;
+                }
+            }
+            boolean patchedItemPicker = patchItemPicker(node);
+            boolean patchedPhases = patchPhaseTiming(node);
             boolean patchedVehicleGuard = false;
 
             for (MethodNode method : node.methods) {
@@ -161,7 +173,8 @@ public final class GamePatchTransformer implements ClassFileTransformer {
                 }
             }
 
-            if (!patchedTileCache && !patchedVehicleGuard) {
+            if (!patchedTileCache && !patchedItemPicker
+                && !patchedPhases && !patchedVehicleGuard) {
                 return null;
             }
 
@@ -171,6 +184,8 @@ public final class GamePatchTransformer implements ClassFileTransformer {
             PzCoreLog.info(
                 "patched IsoWorld retransform=" + retransform
                     + " tileCacheHook=" + patchedTileCache
+                    + " itemPickerAsync=" + patchedItemPicker
+                    + " phaseTiming=" + patchedPhases
                     + " vehicleGuard=" + patchedVehicleGuard
             );
             return writer.toByteArray();
@@ -262,41 +277,251 @@ public final class GamePatchTransformer implements ClassFileTransformer {
     }
 
     /**
-     * Renames the stock tile-property parser and adds a small wrapper. The
-     * wrapper skips only the seven base-game .tiles files when the cache is
-     * warm; mod files always reach the original parser. Keeping the original
-     * body intact avoids editing IsoWorld.init's large control-flow graph.
+     * Moves ItemPickerJava.Parse to a background thread and joins it before
+     * the first Lua event that could touch the same loot tables.
+     *
+     * The start is placed after ZomboidGlobals.toLua() rather than at the
+     * stock call site: Parse reads LuaManager.env, and toLua writes globals
+     * into the same environment map. After toLua the main thread only touches
+     * Java state until the OnLoadedTileDefinitions event, so the background
+     * read cannot race a Lua write.
      */
-    private static boolean insertTileDefCacheHook(ClassNode node) {
+    private static boolean patchItemPicker(ClassNode node) {
+        MethodNode init = null;
         for (MethodNode method : node.methods) {
-            if ("pzcore$loadTileDefinitionsPropertyStrings".equals(method.name)) {
-                return false;
-            }
-        }
-
-        MethodNode original = null;
-        for (MethodNode method : node.methods) {
-            if ("LoadTileDefinitionsPropertyStrings".equals(method.name)
-                && TILE_DEFS_DESC.equals(method.desc)) {
-                original = method;
+            if ("init".equals(method.name) && "()V".equals(method.desc)) {
+                init = method;
                 break;
             }
         }
 
-        if (original == null) {
+        if (init == null) {
             return false;
         }
 
-        original.name = "pzcore$loadTileDefinitionsPropertyStrings";
+        MethodInsnNode parseCall = null;
+        MethodInsnNode toLuaCall = null;
+        LdcInsnNode awaitLdc = null;
+        int awaitIndex = -1;
 
-        MethodNode wrapper = new MethodNode(
-            original.access,
-            "LoadTileDefinitionsPropertyStrings",
-            TILE_DEFS_DESC,
-            null,
-            null
-        );
+        for (int i = 0; i < init.instructions.size(); i++) {
+            AbstractInsnNode insn = init.instructions.get(i);
+            if (insn instanceof MethodInsnNode call) {
+                if ("zombie/inventory/ItemPickerJava".equals(call.owner)
+                    && "Parse".equals(call.name)
+                    && "()V".equals(call.desc)) {
+                    parseCall = call;
+                } else if ("zombie/ZomboidGlobals".equals(call.owner)
+                    && "toLua".equals(call.name)
+                    && "()V".equals(call.desc)) {
+                    toLuaCall = call;
+                }
+            } else if (insn instanceof LdcInsnNode ldc
+                && "OnLoadedTileDefinitions".equals(ldc.cst)) {
+                awaitLdc = ldc;
+                awaitIndex = i;
+            }
+        }
 
+        if (parseCall == null || toLuaCall == null || awaitLdc == null) {
+            return false;
+        }
+
+        int parseIndex = init.instructions.indexOf(parseCall);
+        int toLuaIndex = init.instructions.indexOf(toLuaCall);
+        if (awaitIndex < toLuaIndex || parseIndex > toLuaIndex) {
+            return false;
+        }
+
+        init.instructions.remove(parseCall);
+
+        InsnList start = new InsnList();
+        start.add(new MethodInsnNode(
+            Opcodes.INVOKESTATIC,
+            "io/pzcore/PzCoreLoadProfiler",
+            "startItemPickerParse",
+            "()V",
+            false
+        ));
+        init.instructions.insert(toLuaCall, start);
+
+        InsnList await = new InsnList();
+        await.add(new MethodInsnNode(
+            Opcodes.INVOKESTATIC,
+            "io/pzcore/PzCoreLoadProfiler",
+            "awaitItemPickerParse",
+            "()V",
+            false
+        ));
+        init.instructions.insertBefore(awaitLdc, await);
+        return true;
+    }
+
+    /**
+     * Times the serial section of IsoWorld.init after the WorldStreamer wait,
+     * where roughly 1.8 s is spent with no stock log output. One summary line
+     * is emitted when GameLoadingState finishes, so this adds no per-frame
+     * logging.
+     */
+    private static boolean patchPhaseTiming(ClassNode node) {
+        MethodNode init = null;
+        for (MethodNode method : node.methods) {
+            if ("init".equals(method.name) && "()V".equals(method.desc)) {
+                init = method;
+                break;
+            }
+        }
+
+        if (init == null) {
+            return false;
+        }
+
+        for (AbstractInsnNode insn : init.instructions.toArray()) {
+            if (insn instanceof MethodInsnNode call
+                && "io/pzcore/PzCoreLoadProfiler".equals(call.owner)
+                && "startPhaseTiming".equals(call.name)) {
+                return false;
+            }
+        }
+
+        AbstractInsnNode start = null;
+        AbstractInsnNode chunkMap = null;
+        AbstractInsnNode loadPlayer = null;
+        AbstractInsnNode reanimated = null;
+        AbstractInsnNode recipes = null;
+        AbstractInsnNode survivors = null;
+        AbstractInsnNode lighting = null;
+        AbstractInsnNode metaTracker = null;
+        AbstractInsnNode worldDict = null;
+        AbstractInsnNode weather = null;
+
+        for (AbstractInsnNode insn : init.instructions.toArray()) {
+            if (insn instanceof LdcInsnNode ldc
+                && "WorldStreamer.isBusy() loop end".equals(ldc.cst)) {
+                AbstractInsnNode next = insn.getNext();
+                while (next != null && !(next instanceof MethodInsnNode)) {
+                    next = next.getNext();
+                }
+                start = next;
+            } else if (insn instanceof MethodInsnNode call) {
+                switch (call.name) {
+                    case "calculateZExtentsForChunkMap" -> chunkMap = call;
+                    case "LoadPlayer" -> loadPlayer = call;
+                    case "loadReanimatedPlayers" -> reanimated = call;
+                    case "VerifyAllCraftRecipesAreLearnable" -> recipes = call;
+                    case "PopulateCellWithSurvivors" -> survivors = call;
+                    case "create" -> {
+                        if ("zombie/iso/LightingThread".equals(call.owner)) {
+                            lighting = call;
+                        }
+                    }
+                    case "load" -> {
+                        if ("zombie/iso/MetaTracker".equals(call.owner)) {
+                            metaTracker = call;
+                        }
+                    }
+                    case "onWorldLoaded" -> worldDict = call;
+                    case "initWeatherFx" -> weather = call;
+                    default -> {
+                    }
+                }
+            }
+        }
+
+        if (start == null) {
+            return false;
+        }
+
+        insertMarkAfter(init, start, null);
+        insertMarkAfter(init, chunkMap, "chunkMap");
+        insertMarkAfter(init, loadPlayer, "loadPlayer");
+        // The player block differs by branch: an existing save calls
+        // LoadPlayer, a new game constructs the player and fires OnNewGame.
+        // Marking right before the reanimated call captures the whole block
+        // under one label instead of letting it fall into `reanimated`.
+        insertMarkBefore(init, reanimated, "player");
+        insertMarkAfter(init, reanimated, "reanimated");
+        insertMarkAfter(init, recipes, "recipes");
+        insertMarkAfter(init, survivors, "survivors");
+        insertMarkAfter(init, lighting, "lighting");
+        insertMarkAfter(init, metaTracker, "metaTracker");
+        insertMarkAfter(init, worldDict, "worldDict");
+        insertMarkAfter(init, weather, "weather");
+        return true;
+    }
+
+    private static void insertMarkAfter(
+        MethodNode method,
+        AbstractInsnNode anchor,
+        String phase
+    ) {
+        if (anchor == null) {
+            return;
+        }
+
+        InsnList code = new InsnList();
+        if (phase == null) {
+            code.add(new MethodInsnNode(
+                Opcodes.INVOKESTATIC,
+                "io/pzcore/PzCoreLoadProfiler",
+                "startPhaseTiming",
+                "()V",
+                false
+            ));
+        } else {
+            code.add(new LdcInsnNode(phase));
+            code.add(new MethodInsnNode(
+                Opcodes.INVOKESTATIC,
+                "io/pzcore/PzCoreLoadProfiler",
+                "mark",
+                "(Ljava/lang/String;)V",
+                false
+            ));
+        }
+        method.instructions.insert(anchor, code);
+    }
+
+    private static void insertMarkBefore(
+        MethodNode method,
+        AbstractInsnNode anchor,
+        String phase
+    ) {
+        if (anchor == null) {
+            return;
+        }
+
+        InsnList code = new InsnList();
+        code.add(new LdcInsnNode(phase));
+        code.add(new MethodInsnNode(
+            Opcodes.INVOKESTATIC,
+            "io/pzcore/PzCoreLoadProfiler",
+            "mark",
+            "(Ljava/lang/String;)V",
+            false
+        ));
+        method.instructions.insertBefore(anchor, code);
+    }
+
+    private static boolean hasTileDefSkipGuard(MethodNode method) {
+        for (AbstractInsnNode insn : method.instructions.toArray()) {
+            if (insn instanceof MethodInsnNode call
+                && "io/pzcore/PzCoreTileCache".equals(call.owner)
+                && "shouldSkipPropertyFile".equals(call.name)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Adds an early-return guard to the stock property parser. It must not add
+     * a method: retransformation rejects class redefinition that changes the
+     * method set, and IsoWorld is retransformed at beginLoad to hit the
+     * runtime copy. Mod files never satisfy the cache's base-file whitelist,
+     * so they always run the original body.
+     */
+    private static void insertTileDefSkipGuard(MethodNode method) {
         LabelNode proceed = new LabelNode();
         InsnList code = new InsnList();
         code.add(new VarInsnNode(Opcodes.ALOAD, 2));
@@ -310,32 +535,8 @@ public final class GamePatchTransformer implements ClassFileTransformer {
         code.add(new JumpInsnNode(Opcodes.IFEQ, proceed));
         code.add(new InsnNode(Opcodes.RETURN));
         code.add(proceed);
-        code.add(new VarInsnNode(Opcodes.ALOAD, 0));
-        code.add(new VarInsnNode(Opcodes.ALOAD, 1));
-        code.add(new VarInsnNode(Opcodes.ALOAD, 2));
-        code.add(new VarInsnNode(Opcodes.ILOAD, 3));
-        code.add(new MethodInsnNode(
-            Opcodes.INVOKEVIRTUAL,
-            "zombie/iso/IsoWorld",
-            "pzcore$loadTileDefinitionsPropertyStrings",
-            TILE_DEFS_DESC,
-            false
-        ));
-        code.add(new VarInsnNode(Opcodes.ALOAD, 2));
-        code.add(new MethodInsnNode(
-            Opcodes.INVOKESTATIC,
-            "io/pzcore/PzCoreTileCache",
-            "afterPropertyFile",
-            "(Ljava/lang/String;)V",
-            false
-        ));
-        code.add(new InsnNode(Opcodes.RETURN));
 
-        wrapper.instructions = code;
-        wrapper.maxStack = 4;
-        wrapper.maxLocals = 4;
-        node.methods.add(wrapper);
-        return true;
+        method.instructions.insert(code);
     }
 
     private static void replaceSafeRead(MethodNode method) {
