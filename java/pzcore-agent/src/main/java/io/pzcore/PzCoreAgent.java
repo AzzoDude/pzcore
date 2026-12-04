@@ -5,6 +5,7 @@ import java.lang.instrument.Instrumentation;
 
 public final class PzCoreAgent {
     private static volatile Instrumentation instrumentation;
+    private static volatile boolean loadPrefetchStarted;
 
     private PzCoreAgent() {}
 
@@ -20,40 +21,11 @@ public final class PzCoreAgent {
 
         PzCoreLog.info("plugins = " + String.join(", ", PzCoreFFI.plugins()));
 
-        try {
-            if (Boolean.getBoolean("pzcore.load.disabled")) {
-                PzCoreLog.info("load prefetch disabled");
-            } else {
-                int rc = PzCoreFFI.loadStart(
-                    System.getProperty("user.dir"),
-                    System.getProperty("user.home")
-                );
-                PzCoreLog.info("load prefetch started rc=" + rc);
-
-                Thread.ofPlatform().daemon().name("pzcore-load-report").start(() -> {
-                    try {
-                        Thread.sleep(20_000L);
-                    } catch (InterruptedException e) {
-                        return;
-                    }
-
-                    try {
-                        long[] stats = PzCoreFFI.loadStats();
-                        PzCoreLog.info(
-                            "load prefetch chunks=" + stats[0]
-                                + " chunkBytes=" + stats[1]
-                                + " files=" + stats[2]
-                                + " fileBytes=" + stats[3]
-                                + " mapMs=" + stats[4]
-                                + " mediaMs=" + stats[5]
-                        );
-                    } catch (Throwable ignored) {
-                        // Diagnostics only.
-                    }
-                });
-            }
-        } catch (Throwable t) {
-            PzCoreLog.warn("load prefetch start failed: " + t);
+        // The prefetch reads the same mods/Lua/tile files the load screen is
+        // about to read. It is only useful for chunk streaming after the load,
+        // so it starts at SendDone unless explicitly forced early.
+        if (Boolean.getBoolean("pzcore.load.prefetch.early")) {
+            startLoadPrefetch();
         }
 
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
@@ -89,6 +61,54 @@ public final class PzCoreAgent {
         }
 
         PzCoreLog.info("chunk cache transformer armed");
+    }
+
+    /**
+     * Starts the native map/media prefetcher once. Called after the load
+     * screen finishes, when it no longer competes with the game's own reads.
+     */
+    public static synchronized void startLoadPrefetch() {
+        if (loadPrefetchStarted) {
+            return;
+        }
+        loadPrefetchStarted = true;
+
+        try {
+            if (Boolean.getBoolean("pzcore.load.disabled")) {
+                PzCoreLog.info("load prefetch disabled");
+                return;
+            }
+
+            int rc = PzCoreFFI.loadStart(
+                System.getProperty("user.dir"),
+                System.getProperty("user.home")
+            );
+            PzCoreLog.info("load prefetch started rc=" + rc);
+
+            Thread.ofPlatform().daemon().name("pzcore-load-report").start(() -> {
+                try {
+                    Thread.sleep(20_000L);
+                } catch (InterruptedException e) {
+                    return;
+                }
+
+                try {
+                    long[] stats = PzCoreFFI.loadStats();
+                    PzCoreLog.info(
+                        "load prefetch chunks=" + stats[0]
+                            + " chunkBytes=" + stats[1]
+                            + " files=" + stats[2]
+                            + " fileBytes=" + stats[3]
+                            + " mapMs=" + stats[4]
+                            + " mediaMs=" + stats[5]
+                    );
+                } catch (Throwable ignored) {
+                    // Diagnostics only.
+                }
+            });
+        } catch (Throwable t) {
+            PzCoreLog.warn("load prefetch start failed: " + t);
+        }
     }
 
     /**
