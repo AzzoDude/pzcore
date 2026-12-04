@@ -1,0 +1,10 @@
+[package]
+name = "pzcore-chunk"
+edition.workspace = true
+authors.workspace = true
+version.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[dependencies]
+bevy_ecs.workspace = true

@@ -1,0 +1,11 @@
+[package]
+name = "pzcore-render"
+edition.workspace = true
+authors.workspace = true
+version.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[dependencies]
+bevy_app.workspace = true
+bevy_ecs.workspace = true

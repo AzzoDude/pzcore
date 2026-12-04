@@ -1,0 +1,19 @@
+[workspace]
+resolver = "3"
+members  = ["crates/*"]
+default-members = ["crates/pzcore"]
+
+[workspace.package]
+edition      = "2024"
+authors      = ["Nguyễn Quý Ngọc <ngoc.nguyen@chaoswarehq.com>"]
+version      = "0.1.0"
+rust-version = "1.100.1"
+repository   = "https://github.com/AzzoDude/pzcore"
+
+[workspace.dependencies]
+pzcore-chunk = { path = "crates/pzcore-chunk" }
+
+bevy_app   = "0.20.1"
+bevy_ecs   = "0.20.1"
+bevy_tasks = { version = "0.20.1", features = ["multi_threaded"] }
+bevy_math  = "0.20.1"
