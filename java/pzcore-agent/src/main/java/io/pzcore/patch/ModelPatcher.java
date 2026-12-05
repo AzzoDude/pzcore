@@ -98,6 +98,25 @@ public final class ModelPatcher {
                     if (event != null) {
                         insertMarkAfter(method, event, "playerEvent");
                     }
+
+                    // The tail after the Lua event is the remaining cold block:
+                    // initializeStates() registers ~60 AI state singletons, then
+                    // voice/FMOD setup runs. Split them so the next run shows
+                    // which one owns the time.
+                    AbstractInsnNode states = findLastCall(
+                        method, null, "initializeStates", "()V"
+                    );
+                    if (states != null) {
+                        insertMarkBefore(method, states, "playerStatesStart");
+                        insertMarkAfter(method, states, "playerStates");
+                    }
+
+                    AbstractInsnNode fmod = findLastCall(
+                        method, null, "initFMODParameters", "()V"
+                    );
+                    if (fmod != null) {
+                        insertMarkAfter(method, fmod, "playerFmod");
+                    }
                 }
                 patched++;
             }
