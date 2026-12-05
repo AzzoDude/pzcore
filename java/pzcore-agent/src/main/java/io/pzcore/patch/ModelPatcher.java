@@ -14,32 +14,82 @@ public final class ModelPatcher {
             ClassNode node = new ClassNode();
             reader.accept(node, 0);
 
-            MethodNode target = null;
+            int patched = 0;
             for (MethodNode method : node.methods) {
-                if ("<init>".equals(method.name)
-                    && "(Lzombie/iso/IsoCell;Lzombie/characters/SurvivorDesc;IIIZ)V".equals(method.desc)) {
-                    target = method;
-                    break;
+                if (!"<init>".equals(method.name)) {
+                    continue;
                 }
-            }
-            if (target == null) {
-                return null;
-            }
-
-            for (AbstractInsnNode insn : target.instructions.toArray()) {
-                if (insn instanceof MethodInsnNode call
-                    && "io/pzcore/PzCoreLoadProfiler".equals(call.owner)) {
-                    return null;
+                if (!"(Lzombie/iso/IsoCell;Lzombie/characters/SurvivorDesc;III)V".equals(method.desc)
+                    && !"(Lzombie/iso/IsoCell;Lzombie/characters/SurvivorDesc;IIIZ)V".equals(method.desc)) {
+                    continue;
                 }
-            }
 
-            target.instructions.insert(markInsns("playerCtorStart"));
-            for (AbstractInsnNode insn : target.instructions.toArray()) {
-                if (insn.getOpcode() == Opcodes.RETURN) {
-                    target.instructions.insertBefore(
-                        insn, markInsns("playerCtorEnd")
+                boolean already = false;
+                for (AbstractInsnNode insn : method.instructions.toArray()) {
+                    if (insn instanceof MethodInsnNode call
+                        && "io/pzcore/PzCoreLoadProfiler".equals(call.owner)) {
+                        already = true;
+                        break;
+                    }
+                }
+                if (already) {
+                    continue;
+                }
+
+                method.instructions.insert(markInsns("playerCtorStart"));
+                for (AbstractInsnNode insn : method.instructions.toArray()) {
+                    if (insn.getOpcode() == Opcodes.RETURN) {
+                        method.instructions.insertBefore(
+                            insn, markInsns("playerCtorEnd")
+                        );
+                    }
+                }
+
+                // Only the human constructor has the player visual/dress path.
+                if ("(Lzombie/iso/IsoCell;Lzombie/characters/SurvivorDesc;III)V".equals(method.desc)) {
+                    for (AbstractInsnNode insn : method.instructions.toArray()) {
+                        if (insn instanceof FieldInsnNode field
+                            && field.getOpcode() == Opcodes.PUTFIELD
+                            && "baseVisual".equals(field.name)) {
+                            method.instructions.insert(insn, markInsns("playerVisual"));
+                        }
+                    }
+
+                    AbstractInsnNode items = findLastCall(
+                        method, null, "initWornItems", "(Ljava/lang/String;)V"
                     );
+                    if (items != null) {
+                        insertMarkAfter(method, items, "playerItems");
+                    }
+
+                    AbstractInsnNode dress = findLastCall(
+                        method, null, "Dressup",
+                        "(Lzombie/characters/SurvivorDesc;)V"
+                    );
+                    if (dress != null) {
+                        insertMarkAfter(method, dress, "playerDress");
+                    }
+
+                    AbstractInsnNode sprites = findLastCall(
+                        method, null, "InitSpriteParts",
+                        "(Lzombie/characters/SurvivorDesc;)V"
+                    );
+                    if (sprites != null) {
+                        insertMarkAfter(method, sprites, "playerSprites");
+                    }
+
+                    AbstractInsnNode event = findEventTrigger(
+                        method, "OnCreateLivingCharacter"
+                    );
+                    if (event != null) {
+                        insertMarkAfter(method, event, "playerEvent");
+                    }
                 }
+                patched++;
+            }
+
+            if (patched == 0) {
+                return null;
             }
 
             ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);

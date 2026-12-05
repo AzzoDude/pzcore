@@ -31,12 +31,11 @@ public final class PzCoreLoadProfiler {
     public static void beginLoad() {
         PzCoreGameHooks.resetLoadState();
         PzCoreAgent.retransformIsoWorld();
-        // The prefetch is a background job. By default it pauses for the
-        // duration of the load so it cannot compete for disk with the Lua /
-        // map-zone / chunk work; -Dpzcore.load.pauseDuringLoad=false keeps it
-        // running as before.
+        // The prefetch is a background job and keeps running until the cache
+        // is warm. Pausing is opt-in; in practice the paused run left the
+        // first load re-reading media cold.
         if (Boolean.parseBoolean(System.getProperty(
-            "pzcore.load.pauseDuringLoad", "true"
+            "pzcore.load.pauseDuringLoad", "false"
         ))) {
             pausePrefetch();
         }

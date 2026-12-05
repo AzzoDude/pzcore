@@ -21,6 +21,10 @@ import javax.management.ObjectName;
 public final class PzCoreTileJit {
     private static final String DIRECTIVE =
         "[{ match: \"zombie/iso/IsoWorld.LoadTileDefinitions\","
+            + " c1: { inline: \"-*.*\" }, c2: { inline: \"-*.*\" } },"
+            + "{ match: \"zombie/characters/IsoPlayer.<init>\","
+            + " c1: { inline: \"-*.*\" }, c2: { inline: \"-*.*\" } },"
+            + "{ match: \"zombie/characters/IsoLivingCharacter.<init>\","
             + " c1: { inline: \"-*.*\" }, c2: { inline: \"-*.*\" } }]";
 
     private PzCoreTileJit() {}

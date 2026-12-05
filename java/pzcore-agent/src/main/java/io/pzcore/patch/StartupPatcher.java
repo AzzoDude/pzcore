@@ -201,6 +201,8 @@ public final class StartupPatcher {
                 }
             }
 
+            local.instructions.insert(markInsns("playerLoadStart"));
+
             // Split the two-second loadLocalPlayer call into player object
             // construction, the SQLite row read and the player byte load.
             insertCallMark(

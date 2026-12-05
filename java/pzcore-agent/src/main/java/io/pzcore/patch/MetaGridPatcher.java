@@ -140,6 +140,7 @@ public final class MetaGridPatcher {
 
         LabelNode proceed = new LabelNode();
         InsnList code = new InsnList();
+        code.add(markInsns("metaSetup"));
         code.add(new VarInsnNode(Opcodes.ALOAD, 0));
         code.add(new MethodInsnNode(
             Opcodes.INVOKESTATIC,

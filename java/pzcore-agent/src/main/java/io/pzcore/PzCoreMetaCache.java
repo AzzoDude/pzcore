@@ -182,6 +182,9 @@ public final class PzCoreMetaCache {
     public static synchronized boolean tryLoad(Object grid) {
         loaded = false;
         loadedGrid = null;
+        // Allow the next menu visit to prebuild again, including after a miss
+        // that just wrote a new cache.
+        preloadStarted = false;
         if (!ENABLED) {
             return false;
         }

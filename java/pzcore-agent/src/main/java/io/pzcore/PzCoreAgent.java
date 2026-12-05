@@ -79,7 +79,9 @@ public final class PzCoreAgent {
                     && !"zombie.ZomboidFileSystem".equals(name)
                     && !"zombie.Lua.LuaManager".equals(name)
                     && !"zombie.core.skinnedmodel.model.Model".equals(name)
-                    && !"zombie.characters.IsoPlayer".equals(name)) {
+                    && !"zombie.characters.IsoPlayer".equals(name)
+                    && !"zombie.savefile.PlayerDB".equals(name)
+                    && !"zombie.iso.IsoCell".equals(name)) {
                     continue;
                 }
                 try {
