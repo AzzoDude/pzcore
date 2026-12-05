@@ -165,9 +165,12 @@ Per-feature switches:
 | `pzcore.async.collision` | `true` | Overlapped `MapCollisionData.init` |
 | `pzcore.load.disabled` | `false` | Native map/media prefetch |
 | `pzcore.load.pauseDuringLoad` | `false` | Pause prefetch while the load screen runs (old behaviour) |
+| `pzcore.preloadWorld` | `off` | `probe` builds the latest save's world at the menu in the background; `on` also adopts a finished preload; `auto` jumps to the loading screen as soon as the world build is done, unless the menu was used |
+| `pzcore.preloadWorld.delay` | `500` | Milliseconds after the menu appears before the preload starts |
 | `pzcore.native.variant` | auto | Force `baseline`, `v2`, `v3` or `v4` native DLL |
 | `pzcore.native.path` | auto | Load a specific native DLL |
 | `pzcore.metagrid.threads` | `16` | Meta-grid loader threads; set `8` to disable the patch |
+| `pzcore.modcontrol` | `on` | Follow the in-game mod list: if PzCore is not in `mods/default.txt` or the latest save's `mods.txt`, the agent stays inert; `off` always enables it |
 
 Any of them can be added to `vmArgs` as `-Dproperty=value`.
 

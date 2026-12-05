@@ -14,14 +14,22 @@ public final class PzCoreAgent {
     private PzCoreAgent() {}
 
     public static void premain(String args, Instrumentation inst) {
-        PzCoreLog.info("agent starting on " + Thread.currentThread().getName());
-
         // Release kill switch: if anything is wrong for a user, setting
         // -Dpzcore.enabled=false must leave the game completely untouched.
         if (!Boolean.parseBoolean(System.getProperty("pzcore.enabled", "true"))) {
             PzCoreLog.info("PzCore disabled by pzcore.enabled=false");
             return;
         }
+
+        // The in-game mod toggle writes Zomboid/mods/default.txt (and the
+        // latest save's mods.txt). If PzCore is not in the active list, stay
+        // completely inert: no transformer, no prefetch, no native library.
+        if (!PzCoreModState.isEnabled()) {
+            PzCoreLog.info("PzCore disabled: mod is off in the active mod list");
+            return;
+        }
+
+        PzCoreLog.info("agent starting on " + Thread.currentThread().getName());
 
         CacheStore.migrateLegacy();
         try {

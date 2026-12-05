@@ -1,6 +1,7 @@
 package io.pzcore;
 
 import io.pzcore.ffi.PzCoreFFI;
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -27,6 +28,17 @@ public final class PzCoreLoadProfiler {
     private static long phaseStart;
     private static long loadStart;
 
+    private static volatile long postDoneNanos;
+    private static volatile long postStreamerNanos;
+    private static volatile long postModelsNanos;
+    private static volatile long postSkipNanos;
+    private static volatile boolean postLogged;
+    private static volatile Method postStreamerBusy;
+    private static volatile Method postModelsLoading;
+    private static volatile Field postShowedSkip;
+    private static volatile Object postStreamer;
+    private static volatile Object postModels;
+
     private PzCoreLoadProfiler() {}
 
     public static void beginLoad() {
@@ -52,6 +64,7 @@ public final class PzCoreLoadProfiler {
     }
 
     public static void sendDone() {
+        postDone();
         long totalMs = loadStart == 0L
             ? 0L
             : (System.nanoTime() - loadStart) / 1_000_000L;
@@ -79,6 +92,106 @@ public final class PzCoreLoadProfiler {
             }
             phaseStart = 0L;
             loadStart = 0L;
+        }
+    }
+
+    /** Starts the post-sendDone tail timer: streamer, models, skip prompt, exit. */
+    private static void postDone() {
+        postStreamerNanos = 0L;
+        postModelsNanos = 0L;
+        postSkipNanos = 0L;
+        postLogged = false;
+        postDoneNanos = System.nanoTime();
+    }
+
+    /** Called at the top of GameLoadingState.update while the state is active. */
+    public static void postTick() {
+        long done = postDoneNanos;
+        if (done == 0L) {
+            return;
+        }
+        long now = System.nanoTime();
+        try {
+            if (postStreamerNanos == 0L && !worldStreamerBusy()) {
+                postStreamerNanos = now;
+            }
+            if (postModelsNanos == 0L && !modelsLoading()) {
+                postModelsNanos = now;
+            }
+            if (postSkipNanos == 0L && showedClickToSkip()) {
+                postSkipNanos = now;
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** Called at the top of GameLoadingState.exit; logs the whole tail once. */
+    public static void postExit() {
+        long done = postDoneNanos;
+        if (done == 0L || postLogged) {
+            return;
+        }
+        postLogged = true;
+        long exit = System.nanoTime();
+        PzCoreLog.info(
+            "load profile tail afterDone streamerFree=" + rel(postStreamerNanos, done)
+                + " modelsFree=" + rel(postModelsNanos, done)
+                + " skipShown=" + rel(postSkipNanos, done)
+                + " stateExit=" + rel(exit, done)
+        );
+        postDoneNanos = 0L;
+    }
+
+    private static long rel(long value, long base) {
+        return value == 0L ? -1L : (value - base) / 1_000_000L;
+    }
+
+    private static boolean worldStreamerBusy() throws Exception {
+        if (postStreamerBusy == null) {
+            initPostReflection();
+        }
+        Method busy = postStreamerBusy;
+        Object instance = postStreamer;
+        return busy != null && instance != null
+            && Boolean.TRUE.equals(busy.invoke(instance));
+    }
+
+    private static boolean modelsLoading() throws Exception {
+        if (postModelsLoading == null) {
+            initPostReflection();
+        }
+        Method loading = postModelsLoading;
+        Object instance = postModels;
+        return loading != null && instance != null
+            && Boolean.TRUE.equals(loading.invoke(instance));
+    }
+
+    private static boolean showedClickToSkip() throws Exception {
+        Field field = postShowedSkip;
+        return field != null && field.getBoolean(null);
+    }
+
+    private static synchronized void initPostReflection() {
+        if (postStreamerBusy != null) {
+            return;
+        }
+        try {
+            Class<?> streamer = Class.forName("zombie.iso.WorldStreamer");
+            postStreamer = streamer.getField("instance").get(null);
+            postStreamerBusy = streamer.getMethod("isBusy");
+
+            Class<?> models = Class.forName(
+                "zombie.core.skinnedmodel.ModelManager"
+            );
+            postModels = models.getField("instance").get(null);
+            postModelsLoading = models.getMethod("isLoadingAnimations");
+
+            Class<?> loading = Class.forName(
+                "zombie.gameStates.GameLoadingState"
+            );
+            postShowedSkip = loading.getDeclaredField("showedClickToSkip");
+            postShowedSkip.setAccessible(true);
+        } catch (Throwable ignored) {
         }
     }
 

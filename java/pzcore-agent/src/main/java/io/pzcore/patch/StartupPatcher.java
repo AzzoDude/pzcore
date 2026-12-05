@@ -25,6 +25,7 @@ public final class StartupPatcher {
             boolean patchedReset = false;
             boolean patchedFinish = false;
             boolean patchedAssetWait = false;
+            boolean patchedPost = false;
 
             for (MethodNode method : node.methods) {
                 if ("enter".equals(method.name) && "()V".equals(method.desc)) {
@@ -37,8 +38,10 @@ public final class StartupPatcher {
                 }
             }
             patchedAssetWait = patchAssetWait(node);
+            patchedPost = patchPostLoading(node);
 
-            if (!patchedReset && !patchedFinish && !patchedAssetWait) {
+            if (!patchedReset && !patchedFinish && !patchedAssetWait
+                && !patchedPost) {
                 return null;
             }
 
@@ -49,6 +52,7 @@ public final class StartupPatcher {
                 "patched GameLoadingState profile: beginLoad=" + patchedReset
                     + " sendDone=" + patchedFinish
                     + " assetWait=" + patchedAssetWait
+                    + " postTail=" + patchedPost
             );
             return writer.toByteArray();
         } catch (Throwable t) {
@@ -87,6 +91,42 @@ public final class StartupPatcher {
                 insertMarkAfter(method, end, "assetWait");
             }
             return true;
+        }
+        return false;
+    }
+
+    /**
+     * Times the post-sendDone wait: world streaming, model animations, the
+     * click-to-skip prompt and the state exit. Those are outside the loader's
+     * own phases and were the hidden first-load tail.
+     */
+    private static boolean patchPostLoading(ClassNode node) {
+        boolean any = false;
+        for (MethodNode method : node.methods) {
+            if ("update".equals(method.name)
+                && "()Lzombie/gameStates/GameStateMachine$StateAction;"
+                    .equals(method.desc)) {
+                if (!hasProfilerCall(method, "postTick")) {
+                    prependStaticCall(method, "postTick");
+                    any = true;
+                }
+            } else if ("exit".equals(method.name) && "()V".equals(method.desc)) {
+                if (!hasProfilerCall(method, "postExit")) {
+                    prependStaticCall(method, "postExit");
+                    any = true;
+                }
+            }
+        }
+        return any;
+    }
+
+    private static boolean hasProfilerCall(MethodNode method, String name) {
+        for (AbstractInsnNode insn : method.instructions.toArray()) {
+            if (insn instanceof MethodInsnNode call
+                && "io/pzcore/PzCoreLoadProfiler".equals(call.owner)
+                && name.equals(call.name)) {
+                return true;
+            }
         }
         return false;
     }
@@ -340,6 +380,348 @@ public final class StartupPatcher {
             return writer.toByteArray();
         } catch (Throwable t) {
             PzCoreLog.warn("menu lua warm patch failed: " + t);
+            return null;
+        }
+    }
+
+    @PzPatch(
+        id = "menuWorldPreload",
+        targets = "zombie/gameStates/MainScreenState",
+        description = "Run the world preload probe from the menu idle loop"
+    )
+    public static byte[] patchMenuWorldPreload(byte[] classfileBuffer) {
+        try {
+            ClassReader reader = new ClassReader(classfileBuffer);
+            ClassNode node = new ClassNode();
+            reader.accept(node, 0);
+
+            MethodNode update = null;
+            for (MethodNode method : node.methods) {
+                if ("update".equals(method.name)) {
+                    update = method;
+                    break;
+                }
+            }
+            if (update == null) {
+                return null;
+            }
+
+            for (AbstractInsnNode insn : update.instructions.toArray()) {
+                if (insn instanceof MethodInsnNode call
+                    && "io/pzcore/PzCoreWorldPreload".equals(call.owner)
+                    && "tick".equals(call.name)) {
+                    return null;
+                }
+            }
+
+            LabelNode body = new LabelNode();
+            InsnList code = new InsnList();
+            code.add(new MethodInsnNode(
+                Opcodes.INVOKESTATIC,
+                "io/pzcore/PzCoreWorldPreload",
+                "tick",
+                "()V",
+                false
+            ));
+            code.add(new MethodInsnNode(
+                Opcodes.INVOKESTATIC,
+                "io/pzcore/PzCoreWorldPreload",
+                "shouldBlockMenu",
+                "()Z",
+                false
+            ));
+            code.add(new JumpInsnNode(Opcodes.IFEQ, body));
+            code.add(new FieldInsnNode(
+                Opcodes.GETSTATIC,
+                "zombie/gameStates/GameStateMachine$StateAction",
+                "Remain",
+                "Lzombie/gameStates/GameStateMachine$StateAction;"
+            ));
+            code.add(new InsnNode(Opcodes.ARETURN));
+            code.add(body);
+            code.add(new FrameNode(Opcodes.F_SAME, 0, null, 0, null));
+            update.instructions.insert(code);
+
+            ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
+            node.accept(writer);
+            PzCoreLog.info("patched MainScreenState: world preload");
+            return writer.toByteArray();
+        } catch (Throwable t) {
+            PzCoreLog.warn("menu world preload patch failed: " + t);
+            return null;
+        }
+    }
+
+    @PzPatch(
+        id = "preloadLuaEvents",
+        targets = "zombie/Lua/LuaEventManager",
+        description = "Hold queued Lua events while a preload loader owns Lua"
+    )
+    public static byte[] patchPreloadLuaEvents(byte[] classfileBuffer) {
+        try {
+            ClassReader reader = new ClassReader(classfileBuffer);
+            ClassNode node = new ClassNode();
+            reader.accept(node, 0);
+
+            MethodNode method = null;
+            for (MethodNode candidate : node.methods) {
+                if ("RunQueuedEvents".equals(candidate.name)
+                    && "()V".equals(candidate.desc)) {
+                    method = candidate;
+                    break;
+                }
+            }
+            if (method == null) {
+                return null;
+            }
+
+            for (AbstractInsnNode insn : method.instructions.toArray()) {
+                if (insn instanceof MethodInsnNode call
+                    && "io/pzcore/PzCoreWorldPreload".equals(call.owner)
+                    && "loaderAlive".equals(call.name)) {
+                    return null;
+                }
+            }
+
+            LabelNode body = new LabelNode();
+            InsnList code = new InsnList();
+            code.add(new MethodInsnNode(
+                Opcodes.INVOKESTATIC,
+                "io/pzcore/PzCoreWorldPreload",
+                "loaderAlive",
+                "()Z",
+                false
+            ));
+            code.add(new JumpInsnNode(Opcodes.IFEQ, body));
+            code.add(new InsnNode(Opcodes.RETURN));
+            code.add(body);
+            code.add(new FrameNode(Opcodes.F_SAME, 0, null, 0, null));
+            method.instructions.insert(code);
+
+            ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
+            node.accept(writer);
+            PzCoreLog.info("patched LuaEventManager: preload event hold");
+            return writer.toByteArray();
+        } catch (Throwable t) {
+            PzCoreLog.warn("preload event hold patch failed: " + t);
+            return null;
+        }
+    }
+
+    @PzPatch(
+        id = "loadingAdopt",
+        targets = "zombie/gameStates/LoadingQueueState",
+        description = "Adopt a preloaded world instead of starting a new load"
+    )
+    public static byte[] patchLoadingAdopt(byte[] classfileBuffer) {
+        try {
+            ClassReader reader = new ClassReader(classfileBuffer);
+            ClassNode node = new ClassNode();
+            reader.accept(node, 0);
+
+            MethodNode redirect = null;
+            for (MethodNode method : node.methods) {
+                if ("redirectState".equals(method.name)
+                    && "()Lzombie/gameStates/GameState;".equals(method.desc)) {
+                    redirect = method;
+                    break;
+                }
+            }
+            if (redirect == null) {
+                return null;
+            }
+
+            redirect.instructions.clear();
+            redirect.tryCatchBlocks.clear();
+            redirect.localVariables = null;
+            redirect.visibleLocalVariableAnnotations = null;
+            redirect.invisibleLocalVariableAnnotations = null;
+
+            LabelNode stock = new LabelNode();
+            LabelNode fresh = new LabelNode();
+            InsnList code = new InsnList();
+            code.add(new MethodInsnNode(
+                Opcodes.INVOKESTATIC,
+                "io/pzcore/PzCoreWorldPreload",
+                "adopt",
+                "()Ljava/lang/Object;",
+                false
+            ));
+            code.add(new TypeInsnNode(
+                Opcodes.CHECKCAST, "zombie/gameStates/GameLoadingState"
+            ));
+            code.add(new VarInsnNode(Opcodes.ASTORE, 1));
+            code.add(new VarInsnNode(Opcodes.ALOAD, 1));
+            code.add(new JumpInsnNode(Opcodes.IFNULL, stock));
+            code.add(new VarInsnNode(Opcodes.ALOAD, 1));
+            code.add(new InsnNode(Opcodes.ARETURN));
+            code.add(stock);
+            code.add(new FrameNode(
+                Opcodes.F_APPEND, 1,
+                new Object[]{"zombie/gameStates/GameLoadingState"}, 0, null
+            ));
+            code.add(new FieldInsnNode(
+                Opcodes.GETSTATIC,
+                "zombie/gameStates/LoadingQueueState",
+                "cancel",
+                "Z"
+            ));
+            code.add(new JumpInsnNode(Opcodes.IFEQ, fresh));
+            code.add(new TypeInsnNode(
+                Opcodes.NEW, "zombie/gameStates/MainScreenState"
+            ));
+            code.add(new InsnNode(Opcodes.DUP));
+            code.add(new MethodInsnNode(
+                Opcodes.INVOKESPECIAL,
+                "zombie/gameStates/MainScreenState",
+                "<init>",
+                "()V",
+                false
+            ));
+            code.add(new InsnNode(Opcodes.ARETURN));
+            code.add(fresh);
+            code.add(new FrameNode(Opcodes.F_SAME, 0, null, 0, null));
+            code.add(new TypeInsnNode(
+                Opcodes.NEW, "zombie/gameStates/GameLoadingState"
+            ));
+            code.add(new InsnNode(Opcodes.DUP));
+            code.add(new MethodInsnNode(
+                Opcodes.INVOKESPECIAL,
+                "zombie/gameStates/GameLoadingState",
+                "<init>",
+                "()V",
+                false
+            ));
+            code.add(new InsnNode(Opcodes.ARETURN));
+            redirect.instructions.add(code);
+
+            ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
+            node.accept(writer);
+            PzCoreLog.info("patched LoadingQueueState: world adopt");
+            return writer.toByteArray();
+        } catch (Throwable t) {
+            PzCoreLog.warn("loading adopt patch failed: " + t);
+            return null;
+        }
+    }
+
+    @PzPatch(
+        id = "gameLoadingAdopt",
+        targets = "zombie/gameStates/GameLoadingState",
+        description = "Skip enter() when the state was preloaded"
+    )
+    public static byte[] patchGameLoadingAdopt(byte[] classfileBuffer) {
+        try {
+            ClassReader reader = new ClassReader(classfileBuffer);
+            ClassNode node = new ClassNode();
+            reader.accept(node, 0);
+
+            MethodNode enter = null;
+            for (MethodNode method : node.methods) {
+                if ("enter".equals(method.name) && "()V".equals(method.desc)) {
+                    enter = method;
+                    break;
+                }
+            }
+            if (enter == null) {
+                return null;
+            }
+
+            for (AbstractInsnNode insn : enter.instructions.toArray()) {
+                if (insn instanceof MethodInsnNode call
+                    && "io/pzcore/PzCoreWorldPreload".equals(call.owner)
+                    && "skipEnter".equals(call.name)) {
+                    return null;
+                }
+            }
+
+            LabelNode body = new LabelNode();
+            InsnList code = new InsnList();
+            code.add(new VarInsnNode(Opcodes.ALOAD, 0));
+            code.add(new MethodInsnNode(
+                Opcodes.INVOKESTATIC,
+                "io/pzcore/PzCoreWorldPreload",
+                "skipEnter",
+                "(Ljava/lang/Object;)Z",
+                false
+            ));
+            code.add(new JumpInsnNode(Opcodes.IFEQ, body));
+            code.add(new InsnNode(Opcodes.RETURN));
+            code.add(body);
+            code.add(new FrameNode(Opcodes.F_SAME, 0, null, 0, null));
+            enter.instructions.insert(code);
+
+            ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
+            node.accept(writer);
+            PzCoreLog.info("patched GameLoadingState: adopt skip");
+            return writer.toByteArray();
+        } catch (Throwable t) {
+            PzCoreLog.warn("game loading adopt patch failed: " + t);
+            return null;
+        }
+    }
+
+    @PzPatch(
+        id = "loaderOwnership",
+        targets = "zombie/gameStates/GameLoadingState$1",
+        description = "Let the menu keep using Lua while a preload loader runs"
+    )
+    public static byte[] patchLoaderOwnership(byte[] classfileBuffer) {
+        try {
+            ClassReader reader = new ClassReader(classfileBuffer);
+            ClassNode node = new ClassNode();
+            reader.accept(node, 0);
+
+            MethodNode run = null;
+            for (MethodNode method : node.methods) {
+                if ("run".equals(method.name) && "()V".equals(method.desc)) {
+                    run = method;
+                    break;
+                }
+            }
+            if (run == null) {
+                return null;
+            }
+
+            for (AbstractInsnNode insn : run.instructions.toArray()) {
+                if (insn instanceof MethodInsnNode call
+                    && "io/pzcore/PzCoreWorldPreload".equals(call.owner)
+                    && "afterOwnerSet".equals(call.name)) {
+                    return null;
+                }
+            }
+
+            AbstractInsnNode anchor = null;
+            int ownerFields = 0;
+            for (AbstractInsnNode insn : run.instructions.toArray()) {
+                if (insn instanceof FieldInsnNode field
+                    && "debugOwnerThread".equals(field.name)) {
+                    ownerFields++;
+                    if (ownerFields == 2) {
+                        anchor = insn;
+                        break;
+                    }
+                }
+            }
+            if (anchor == null) {
+                PzCoreLog.warn("loader ownership: owner write not found");
+                return null;
+            }
+
+            run.instructions.insert(anchor, new MethodInsnNode(
+                Opcodes.INVOKESTATIC,
+                "io/pzcore/PzCoreWorldPreload",
+                "afterOwnerSet",
+                "()V",
+                false
+            ));
+
+            ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
+            node.accept(writer);
+            PzCoreLog.info("patched GameLoadingState$1: loader ownership");
+            return writer.toByteArray();
+        } catch (Throwable t) {
+            PzCoreLog.warn("loader ownership patch failed: " + t);
             return null;
         }
     }
