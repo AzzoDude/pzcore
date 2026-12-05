@@ -95,7 +95,11 @@ impl LoadService {
             .ok();
 
         let stats = Arc::clone(&self.stats);
-        let media_paused = Arc::clone(&self.paused);
+        // The media pass warms exactly the files the load screen waits for, so
+        // it keeps running when the map/save pass pauses. Pausing it too made
+        // the asset barrier wait on cold reads (assetWait ~9.6 s on a fast
+        // Continue).
+        let media_paused = Arc::new(AtomicBool::new(false));
 
         thread::Builder::new()
             .name("pzcore-load-media".to_string())
@@ -303,12 +307,14 @@ fn prefetch_media(
     );
 
     let mut roots = Vec::new();
-    roots.push(game_dir.join("media").join("AnimSets"));
-    roots.push(game_dir.join("media").join("actiongroups"));
     // The loading-thread asset barrier waits on ModelManager animations and
     // the file-system queue; these two trees are ~812 MB of .x/.fbx files.
+    // Queue them first so a fast Continue almost never finds the barrier
+    // still waiting on cold reads of AnimSets/actiongroups.
     roots.push(game_dir.join("media").join("anims_X"));
     roots.push(game_dir.join("media").join("models_X"));
+    roots.push(game_dir.join("media").join("AnimSets"));
+    roots.push(game_dir.join("media").join("actiongroups"));
     roots.push(home_dir.join("Zomboid").join("mods"));
     roots.push(game_dir.join("mods"));
     roots.push(game_dir.join("media").join("scripts"));

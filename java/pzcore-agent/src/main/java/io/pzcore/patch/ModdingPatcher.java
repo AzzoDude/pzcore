@@ -8,6 +8,13 @@ import static io.pzcore.patch.PatchSupport.*;
 
 
 public final class ModdingPatcher {
+    private static final String LUA_LOAD_DESC =
+        "(Ljava/io/Reader;Ljava/lang/String;Lse/krka/kahlua/vm/KahluaTable;"
+            + "Lse/krka/kahlua/vm/ChunkOrigin;)Lse/krka/kahlua/vm/LuaClosure;";
+    private static final String LUA_CACHE_DESC =
+        "(Ljava/io/Reader;Ljava/lang/String;Ljava/lang/Object;"
+            + "Ljava/lang/Object;)Ljava/lang/Object;";
+
     @PzPatch(
         id = "activeMods",
         targets = "zombie/modding/ActiveMods",
@@ -100,32 +107,43 @@ public final class ModdingPatcher {
                     break;
                 }
             }
-            if (target == null) {
-                return null;
-            }
 
-            for (AbstractInsnNode insn : target.instructions.toArray()) {
-                if (insn instanceof MethodInsnNode call
-                    && "io/pzcore/PzCoreLuaScan".equals(call.owner)) {
-                    return null;
+            boolean scanHook = false;
+            boolean luaBytes = rewriteLuaLoads(node);
+
+            if (target != null) {
+                boolean present = false;
+                for (AbstractInsnNode insn : target.instructions.toArray()) {
+                    if (insn instanceof MethodInsnNode call
+                        && "io/pzcore/PzCoreLuaScan".equals(call.owner)) {
+                        present = true;
+                        break;
+                    }
+                }
+
+                if (!present) {
+                    LabelNode proceed = new LabelNode();
+                    InsnList code = new InsnList();
+                    code.add(new VarInsnNode(Opcodes.ALOAD, 0));
+                    code.add(new VarInsnNode(Opcodes.ALOAD, 1));
+                    code.add(new MethodInsnNode(
+                        Opcodes.INVOKESTATIC,
+                        "io/pzcore/PzCoreLuaScan",
+                        "scan",
+                        "(Ljava/net/URI;Ljava/io/File;)Z",
+                        false
+                    ));
+                    code.add(new JumpInsnNode(Opcodes.IFEQ, proceed));
+                    code.add(new InsnNode(Opcodes.RETURN));
+                    code.add(proceed);
+                    target.instructions.insert(code);
+                    scanHook = true;
                 }
             }
 
-            LabelNode proceed = new LabelNode();
-            InsnList code = new InsnList();
-            code.add(new VarInsnNode(Opcodes.ALOAD, 0));
-            code.add(new VarInsnNode(Opcodes.ALOAD, 1));
-            code.add(new MethodInsnNode(
-                Opcodes.INVOKESTATIC,
-                "io/pzcore/PzCoreLuaScan",
-                "scan",
-                "(Ljava/net/URI;Ljava/io/File;)Z",
-                false
-            ));
-            code.add(new JumpInsnNode(Opcodes.IFEQ, proceed));
-            code.add(new InsnNode(Opcodes.RETURN));
-            code.add(proceed);
-            target.instructions.insert(code);
+            if (!scanHook && !luaBytes) {
+                return null;
+            }
 
             ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_FRAMES) {
                 @Override
@@ -138,12 +156,50 @@ public final class ModdingPatcher {
                 }
             };
             node.accept(writer);
-            PzCoreLog.info("patched LuaManager: one path resolution per directory");
+            PzCoreLog.info(
+                "patched LuaManager: one path resolution per directory"
+                    + " luaBytecode=" + luaBytes
+            );
             return writer.toByteArray();
         } catch (Throwable t) {
             PzCoreLog.warn("LuaManager patch failed: " + t);
             return null;
         }
+    }
+
+    /**
+     * Routes LuaManager's per-file compile through the persistent bytecode
+     * cache. Only the exact stock call site is rewritten; the cache helper
+     * falls back to the untouched {@code LuaCompiler.loadis} on any miss.
+     */
+    public static boolean rewriteLuaLoads(ClassNode node) {
+        boolean any = false;
+
+        for (MethodNode method : node.methods) {
+            for (AbstractInsnNode insn : method.instructions.toArray()) {
+                if (!(insn instanceof MethodInsnNode call)
+                    || !"se/krka/kahlua/luaj/compiler/LuaCompiler".equals(call.owner)
+                    || !"loadis".equals(call.name)
+                    || !LUA_LOAD_DESC.equals(call.desc)) {
+                    continue;
+                }
+
+                MethodInsnNode hook = new MethodInsnNode(
+                    Opcodes.INVOKESTATIC,
+                    "io/pzcore/PzCoreLuaBytecode",
+                    "compileOrLoad",
+                    LUA_CACHE_DESC,
+                    false
+                );
+                method.instructions.set(call, hook);
+                method.instructions.insert(hook, new TypeInsnNode(
+                    Opcodes.CHECKCAST, "se/krka/kahlua/vm/LuaClosure"
+                ));
+                any = true;
+            }
+        }
+
+        return any;
     }
 
     /**
