@@ -100,9 +100,35 @@ public final class ModelPatcher {
                     }
 
                     // The tail after the Lua event is the remaining cold block:
-                    // initializeStates() registers ~60 AI state singletons, then
-                    // voice/FMOD setup runs. Split them so the next run shows
-                    // which one owns the time.
+                    // descriptor/traits, then the first
+                    // ActionGroup.getActionGroup("player"), then state setup.
+                    // Split each one so the next run names the owner.
+                    AbstractInsnNode descInstance = findLastCall(
+                        method, "zombie/characters/SurvivorDesc", "setInstance",
+                        "(Lzombie/characters/IsoGameCharacter;)V"
+                    );
+                    if (descInstance != null) {
+                        insertMarkAfter(method, descInstance, "playerDesc");
+                    }
+
+                    AbstractInsnNode context = findLastCall(
+                        method, null, "getActionContext",
+                        "()Lzombie/characters/action/ActionContext;"
+                    );
+                    if (context != null) {
+                        insertMarkBefore(method, context, "playerContextStart");
+                        insertMarkAfter(method, context, "playerContext");
+                    }
+
+                    AbstractInsnNode group = findLastCall(
+                        method, "zombie/characters/action/ActionGroup",
+                        "getActionGroup",
+                        "(Ljava/lang/String;)Lzombie/characters/action/ActionGroup;"
+                    );
+                    if (group != null) {
+                        insertMarkAfter(method, group, "playerActionGroup");
+                    }
+
                     AbstractInsnNode states = findLastCall(
                         method, null, "initializeStates", "()V"
                     );

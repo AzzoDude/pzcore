@@ -125,7 +125,11 @@ public final class StartupPatcher {
         },
         description = "Idle prefetch and menu warm-up"
     )
-    public static byte[] patchStartupIdle(byte[] classfileBuffer) {
+    public static byte[] patchStartupIdle(
+        String className,
+        byte[] classfileBuffer,
+        boolean redefined
+    ) {
         try {
             ClassReader reader = new ClassReader(classfileBuffer);
             ClassNode node = new ClassNode();
@@ -143,6 +147,12 @@ public final class StartupPatcher {
                 return null;
             }
 
+            // MainScreenState is the safe point for data-backed warm-ups:
+            // mods and the virtual file system are mounted by then.
+            boolean mainMenu = className != null
+                && className.endsWith("MainScreenState");
+            String warmMethod = mainMenu ? "warmMenuAsync" : "warmAsync";
+
             boolean hasPrefetch = false;
             boolean hasPreload = false;
             boolean hasWarm = false;
@@ -159,7 +169,8 @@ public final class StartupPatcher {
                 }
                 if (insn instanceof MethodInsnNode call
                     && "io/pzcore/PzCoreAnimationWarm".equals(call.owner)
-                    && "warmAsync".equals(call.name)) {
+                    && ("warmAsync".equals(call.name)
+                        || "warmMenuAsync".equals(call.name))) {
                     hasWarm = true;
                 }
             }
@@ -172,7 +183,7 @@ public final class StartupPatcher {
                 code.add(new MethodInsnNode(
                     Opcodes.INVOKESTATIC,
                     "io/pzcore/PzCoreAnimationWarm",
-                    "warmAsync",
+                    warmMethod,
                     "()V",
                     false
                 ));

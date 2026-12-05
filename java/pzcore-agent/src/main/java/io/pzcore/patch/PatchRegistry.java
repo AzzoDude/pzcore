@@ -40,9 +40,9 @@ public final class PatchRegistry {
 
     /** Used only if the code source cannot be read; targets still come from annotations. */
     private static final String[] FALLBACK_CLASSES = {
-        "AnimationPatcher", "AssetPatcher", "CharacterPatcher", "ChunkPatcher",
-        "MetaGridPatcher", "ModdingPatcher", "ModelPatcher", "StartupPatcher",
-        "WorldPatcher"
+        "ActionPatcher", "AnimationPatcher", "AssetPatcher", "CharacterPatcher",
+        "ChunkPatcher", "MetaGridPatcher", "ModdingPatcher", "ModelPatcher",
+        "StartupPatcher", "WorldPatcher"
     };
 
     private final Map<String, List<PatchSpec>> byClass;
