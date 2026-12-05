@@ -126,6 +126,7 @@ public final class StartupPatcher {
 
             boolean hasPrefetch = false;
             boolean hasPreload = false;
+            boolean hasWarm = false;
             for (AbstractInsnNode insn : enter.instructions.toArray()) {
                 if (insn instanceof MethodInsnNode call
                     && "io/pzcore/PzCoreAgent".equals(call.owner)
@@ -137,12 +138,26 @@ public final class StartupPatcher {
                     && "preloadAsync".equals(call.name)) {
                     hasPreload = true;
                 }
+                if (insn instanceof MethodInsnNode call
+                    && "io/pzcore/PzCoreAnimationWarm".equals(call.owner)
+                    && "warmAsync".equals(call.name)) {
+                    hasWarm = true;
+                }
             }
-            if (hasPrefetch && hasPreload) {
+            if (hasPrefetch && hasPreload && hasWarm) {
                 return null;
             }
 
             InsnList code = new InsnList();
+            if (!hasWarm) {
+                code.add(new MethodInsnNode(
+                    Opcodes.INVOKESTATIC,
+                    "io/pzcore/PzCoreAnimationWarm",
+                    "warmAsync",
+                    "()V",
+                    false
+                ));
+            }
             if (!hasPreload) {
                 code.add(new MethodInsnNode(
                     Opcodes.INVOKESTATIC,
