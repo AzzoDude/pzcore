@@ -1,0 +1,55 @@
+package io.pzcore;
+
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * Asset-pipeline tuning.
+ *
+ * Vanilla gates texture decoding on a hardcoded 64 MB of live direct buffers
+ * (TextureIDAssetManager.waitFileTask) and runs file/image tasks on a 2-4
+ * thread pool. With big tile packs the workers spend most of their time asleep
+ * in that gate, so the asset barrier is dominated by a throttle rather than by
+ * disk or CPU.
+ *
+ * The budget scales with the heap (half, capped at 2 GB) and the pool uses the
+ * available cores. Both are conservative: the cap is the point where the
+ * upstream mod measured no further gain, and the pool stays at 8 so it does
+ * not starve the render/main threads.
+ */
+public final class PzCoreAssetBudget {
+    private static final long MIN_BUDGET = 64L * 1024 * 1024;
+    private static final long MAX_BUDGET = 2048L * 1024 * 1024;
+
+    private PzCoreAssetBudget() {}
+
+    /** Replaces the hardcoded 64 MB gate in TextureIDAssetManager. */
+    public static long limit() {
+        long limit = Runtime.getRuntime().maxMemory() / 2L;
+        if (limit < MIN_BUDGET) {
+            return MIN_BUDGET;
+        }
+        if (limit > MAX_BUDGET) {
+            return MAX_BUDGET;
+        }
+        return limit;
+    }
+
+    /** Replaces the 2/4-thread pool created by FileSystemImpl. */
+    public static ExecutorService assetExecutor() {
+        int threads = assetThreads();
+        return Executors.newFixedThreadPool(threads, runnable -> {
+            Thread thread = new Thread(runnable, "pzcore-asset");
+            thread.setDaemon(true);
+            return thread;
+        });
+    }
+
+    public static int assetThreads() {
+        int cores = Runtime.getRuntime().availableProcessors();
+        if (cores <= 4) {
+            return Math.max(2, cores);
+        }
+        return Math.max(4, Math.min(cores - 2, 8));
+    }
+}

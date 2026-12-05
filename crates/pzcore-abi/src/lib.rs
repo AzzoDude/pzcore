@@ -5,8 +5,8 @@
 
 use std::any::{Any, TypeId};
 
-/// Version of the exported C ABI. Bump only when an existing export changes.
-pub const ABI_VERSION: u32 = 1;
+/// Version of the exported C ABI. Bump when the exported surface changes.
+pub const ABI_VERSION: u32 = 2;
 
 /// Result codes shared by the native exports.
 pub const PZ_OK: i32 = 0;

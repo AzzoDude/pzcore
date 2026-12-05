@@ -10,7 +10,7 @@ import java.lang.invoke.MethodHandle;
 import java.nio.file.Path;
 
 public final class PzCoreFFI {
-    public static final int ABI_VERSION = 1;
+    public static final int ABI_VERSION = 2;
 
     private static final Linker LINKER = Linker.nativeLinker();
     private static final Arena ARENA = Arena.ofShared();
@@ -20,6 +20,8 @@ public final class PzCoreFFI {
     private static final MethodHandle PLUGIN_DESCRIBE;
 
     private static final MethodHandle LOAD_START;
+    private static final MethodHandle LOAD_PAUSE;
+    private static final MethodHandle LOAD_RESUME;
     private static final MethodHandle LOAD_STATS;
     private static final MethodHandle LOAD_PATH_SCOPE;
 
@@ -60,6 +62,16 @@ public final class PzCoreFFI {
                 ValueLayout.ADDRESS,
                 ValueLayout.ADDRESS
             )
+        );
+
+        LOAD_PAUSE = LINKER.downcallHandle(
+            lookup.find("pzcore_load_pause").orElseThrow(),
+            FunctionDescriptor.of(ValueLayout.JAVA_INT)
+        );
+
+        LOAD_RESUME = LINKER.downcallHandle(
+            lookup.find("pzcore_load_resume").orElseThrow(),
+            FunctionDescriptor.of(ValueLayout.JAVA_INT)
         );
 
         LOAD_STATS = LINKER.downcallHandle(
@@ -188,6 +200,22 @@ public final class PzCoreFFI {
             MemorySegment game = arena.allocateFrom(gameDir);
             MemorySegment home = arena.allocateFrom(homeDir);
             return (int) LOAD_START.invokeExact(game, home);
+        } catch (Throwable t) {
+            throw new RuntimeException(t);
+        }
+    }
+
+    public static int loadPause() {
+        try {
+            return (int) LOAD_PAUSE.invokeExact();
+        } catch (Throwable t) {
+            throw new RuntimeException(t);
+        }
+    }
+
+    public static int loadResume() {
+        try {
+            return (int) LOAD_RESUME.invokeExact();
         } catch (Throwable t) {
             throw new RuntimeException(t);
         }

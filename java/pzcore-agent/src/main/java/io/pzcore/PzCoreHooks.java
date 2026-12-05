@@ -7,8 +7,11 @@ import java.io.IOException;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -369,5 +372,62 @@ public final class PzCoreHooks {
         } catch (Throwable ignored) {
             // Stats are optional.
         }
+    }
+
+    /**
+     * True when the save's mod set differs from the loaded set only by
+     * PzCore. PzCore is a JVM agent plus menu Lua and adds no world content,
+     * so PZ's full Lua/registry reset is unnecessary. Skipping it makes
+     * Continue instant for saves created before the mod was enabled.
+     */
+    public static boolean shouldSkipLuaReset(Object activeMods) {
+        try {
+            Field idField = activeMods.getClass().getDeclaredField("id");
+            idField.setAccessible(true);
+            String id = String.valueOf(idField.get(activeMods));
+            if (!"currentGame".equalsIgnoreCase(id)) {
+                // Mod-selector edits and other sets keep the stock reset.
+                return false;
+            }
+
+            Field loadedField = activeMods.getClass().getDeclaredField("s_loaded");
+            loadedField.setAccessible(true);
+            Object loaded = loadedField.get(null);
+            if (loaded == null) {
+                return false;
+            }
+
+            Method modsMethod = activeMods.getClass().getMethod("getMods");
+            List<String> saveMods = toList((List<?>) modsMethod.invoke(activeMods));
+            List<String> loadedMods = toList((List<?>) modsMethod.invoke(loaded));
+            if (saveMods.equals(loadedMods)) {
+                // The stock comparison would already return false, so there
+                // is nothing to skip. Leave the decision to the stock code.
+                return false;
+            }
+
+            // Non-PzCore differences still require a reset.
+            return stripPzCore(saveMods).equals(stripPzCore(loadedMods));
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private static List<String> toList(List<?> mods) {
+        List<String> result = new ArrayList<>(mods.size());
+        for (Object mod : mods) {
+            result.add(String.valueOf(mod));
+        }
+        return result;
+    }
+
+    private static List<String> stripPzCore(List<String> mods) {
+        List<String> result = new ArrayList<>(mods.size());
+        for (String id : mods) {
+            if (!"PzCore".equalsIgnoreCase(id)) {
+                result.add(id);
+            }
+        }
+        return result;
     }
 }

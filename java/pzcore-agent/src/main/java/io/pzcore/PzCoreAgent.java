@@ -2,6 +2,8 @@ package io.pzcore;
 
 import io.pzcore.ffi.PzCoreFFI;
 import java.lang.instrument.Instrumentation;
+import java.util.ArrayList;
+import java.util.List;
 
 public final class PzCoreAgent {
     private static volatile Instrumentation instrumentation;
@@ -10,23 +12,39 @@ public final class PzCoreAgent {
     private PzCoreAgent() {}
 
     public static void premain(String args, Instrumentation inst) {
-        instrumentation = inst;
         PzCoreLog.info("agent starting on " + Thread.currentThread().getName());
 
-        int abi = PzCoreFFI.abiVersion();
-        PzCoreLog.info("native ABI = " + abi);
-        if (abi != PzCoreFFI.ABI_VERSION) {
-            throw new IllegalStateException("PzCore ABI mismatch: " + abi);
+        // Release kill switch: if anything is wrong for a user, setting
+        // -Dpzcore.enabled=false must leave the game completely untouched.
+        if (!Boolean.parseBoolean(System.getProperty("pzcore.enabled", "true"))) {
+            PzCoreLog.info("PzCore disabled by pzcore.enabled=false");
+            return;
         }
 
-        PzCoreLog.info("plugins = " + String.join(", ", PzCoreFFI.plugins()));
+        try {
+            int abi = PzCoreFFI.abiVersion();
+            PzCoreLog.info("native ABI = " + abi);
+            if (abi != PzCoreFFI.ABI_VERSION) {
+                // Never abort game startup for an optional performance mod.
+                PzCoreLog.warn(
+                    "native ABI mismatch: agent=" + PzCoreFFI.ABI_VERSION
+                        + " native=" + abi + "; PzCore disabled"
+                );
+                return;
+            }
 
-        // The prefetch reads the same mods/Lua/tile files the load screen is
-        // about to read. It is only useful for chunk streaming after the load,
-        // so it starts at SendDone unless explicitly forced early.
-        if (Boolean.getBoolean("pzcore.load.prefetch.early")) {
-            startLoadPrefetch();
+            PzCoreLog.info("plugins = " + String.join(", ", PzCoreFFI.plugins()));
+        } catch (Throwable t) {
+            PzCoreLog.warn("native init failed, PzCore disabled: " + t);
+            return;
         }
+
+        instrumentation = inst;
+
+        // Start the prefetch at JVM boot on below-normal threads. The load
+        // screen pauses it, so it can use the whole boot window instead of
+        // racing a short logo/menu window.
+        startLoadPrefetch();
 
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             try {
@@ -45,21 +63,35 @@ public final class PzCoreAgent {
             }
         }, "pzcore-summary"));
 
-        inst.addTransformer(new GamePatchTransformer(), true);
+        try {
+            inst.addTransformer(new GamePatchTransformer(), true);
 
-        // IsoChunk is normally not loaded this early, but retransform it if it is.
-        for (Class<?> type : inst.getAllLoadedClasses()) {
-            if ("zombie.iso.IsoChunk".equals(type.getName())) {
+            // Some classes are already linked before premain in some launches.
+            // Retransform them now so their hooks are guaranteed to be live.
+            for (Class<?> type : inst.getAllLoadedClasses()) {
+                String name = type.getName();
+                if (!"zombie.iso.IsoChunk".equals(name)
+                    && !"zombie.modding.ActiveMods".equals(name)
+                    && !"zombie.core.textures.TextureIDAssetManager".equals(name)
+                    && !"zombie.fileSystem.FileSystemImpl".equals(name)
+                    && !"zombie.ZomboidFileSystem".equals(name)
+                    && !"zombie.Lua.LuaManager".equals(name)) {
+                    continue;
+                }
                 try {
                     inst.retransformClasses(type);
-                    PzCoreLog.info("retransformed early-loaded IsoChunk");
+                    PzCoreLog.info("retransformed early-loaded " + name);
                 } catch (Throwable t) {
-                    PzCoreLog.warn("early IsoChunk retransform failed: " + t);
+                    PzCoreLog.warn("early retransform failed for " + name + ": " + t);
                 }
-                break;
             }
+        } catch (Throwable t) {
+            PzCoreLog.warn("agent setup failed, PzCore disabled: " + t);
+            return;
         }
 
+        PzCoreStatus.start(PzCoreFFI.ABI_VERSION);
+        PzCoreTileJit.install();
         PzCoreLog.info("chunk cache transformer armed");
     }
 
@@ -108,6 +140,41 @@ public final class PzCoreAgent {
             });
         } catch (Throwable t) {
             PzCoreLog.warn("load prefetch start failed: " + t);
+        }
+    }
+
+    /**
+     * Late retransform used just before IsoMetaGrid.CreateStep1. In some
+     * launches the grid class is already loaded before the agent transformer
+     * is consulted, so the load-time patch is skipped. Retransforming the
+     * loaded class guarantees the cache hooks are present for this world.
+     */
+    public static void retransformMetaGrid() {
+        Instrumentation inst = instrumentation;
+        if (inst == null) {
+            return;
+        }
+
+        List<Class<?>> targets = new ArrayList<>();
+        for (Class<?> type : inst.getAllLoadedClasses()) {
+            String name = type.getName();
+            if ("zombie.iso.IsoMetaGrid".equals(name)
+                || "zombie.iso.IsoMetaGrid$MetaGridLoaderThread".equals(name)) {
+                targets.add(type);
+            }
+        }
+        if (targets.isEmpty()) {
+            return;
+        }
+
+        try {
+            inst.retransformClasses(targets.toArray(new Class<?>[0]));
+            PzCoreLog.info("retransformed meta grid (" + targets.size() + ")");
+        } catch (Throwable t) {
+            PzCoreLog.warn("meta grid retransform failed: " + t);
+            for (StackTraceElement frame : t.getStackTrace()) {
+                PzCoreLog.warn("  at " + frame);
+            }
         }
     }
 

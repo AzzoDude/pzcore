@@ -1,5 +1,6 @@
 package io.pzcore;
 
+import io.pzcore.ffi.PzCoreFFI;
 import java.lang.reflect.Method;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -30,9 +31,18 @@ public final class PzCoreLoadProfiler {
     public static void beginLoad() {
         PzCoreGameHooks.resetLoadState();
         PzCoreAgent.retransformIsoWorld();
+        // The prefetch is its own background job and keeps running until the
+        // cache is warm. Pausing is opt-in because it can leave the asset
+        // loader to re-read the same files cold.
+        if (Boolean.getBoolean("pzcore.load.pauseDuringLoad")) {
+            pausePrefetch();
+        }
         synchronized (PHASES) {
             PHASES.clear();
-            phaseStart = 0L;
+            // Start at load entry so the phase line covers the whole load,
+            // including tile definitions and the meta-grid section that used
+            // to be invisible.
+            phaseStart = System.nanoTime();
         }
         PzCoreLog.info("load profile begin");
     }
@@ -44,6 +54,7 @@ public final class PzCoreLoadProfiler {
         );
 
         PzCoreAgent.startLoadPrefetch();
+        resumePrefetch();
 
         synchronized (PHASES) {
             if (!PHASES.isEmpty()) {
@@ -60,11 +71,12 @@ public final class PzCoreLoadProfiler {
         }
     }
 
-    /** Starts timing the post-WorldStreamer section of IsoWorld.init. */
+    /** Retained for older patches: acts as a boundary at WorldStreamer end. */
     public static void startPhaseTiming() {
         synchronized (PHASES) {
-            PHASES.clear();
-            phaseStart = System.nanoTime();
+            if (phaseStart == 0L) {
+                phaseStart = System.nanoTime();
+            }
         }
     }
 
@@ -134,6 +146,22 @@ public final class PzCoreLoadProfiler {
 
         if (millis >= 20L) {
             PzCoreLog.info("item picker async=" + millis + "ms");
+        }
+    }
+
+    private static void pausePrefetch() {
+        try {
+            PzCoreFFI.loadPause();
+        } catch (Throwable ignored) {
+            // Older native build; prefetch simply keeps running.
+        }
+    }
+
+    private static void resumePrefetch() {
+        try {
+            PzCoreFFI.loadResume();
+        } catch (Throwable ignored) {
+            // Older native build.
         }
     }
 

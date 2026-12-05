@@ -1,11 +1,12 @@
-# Local x86-64-v3 build baseline.
+# Portable x86-64 baseline for distribution.
 #
-# This enables AVX2/BMI/FMA-class instructions. It is a good fit for the
-# current development laptop, but it is NOT safe for distribution to older
-# CPUs (pre-Haswell / pre-Excavator).
+# The Rust crates currently contain no hand-written SIMD (std collections,
+# file I/O and threads only), and crc32fast does its own runtime CPU dispatch.
+# Forcing target-cpu=x86-64-v3 here would make the shipped DLL crash on older
+# CPUs for no measurable gain.
 #
-# For a public build, use a baseline x86-64 build and runtime feature
-# detection, or ship two native DLLs and select at load time.
+# If SIMD is added later, keep this baseline and use #[target_feature] with
+# is_x86_feature_detected!/std::arch runtime dispatch (or ship separate DLLs).
 
 [target.'cfg(all(target_arch = "x86_64", target_os = "windows"))']
-rustflags = ["-C", "target-cpu=x86-64-v3"]
+rustflags = ["-C", "target-cpu=x86-64"]

@@ -1,0 +1,72 @@
+package io.pzcore;
+
+import java.lang.management.ManagementFactory;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import javax.management.MBeanServer;
+import javax.management.ObjectName;
+
+/**
+ * Lets C1 compile IsoWorld.LoadTileDefinitions.
+ *
+ * The tile-definition reader is large enough that C1 bails out ("out of virtual
+ * registers") and C2's OSR compile takes longer than the pass itself, so it
+ * runs interpreted. A compiler directive that disables inlining *into* that
+ * method only lets C1 finish; it cannot change what the method does.
+ *
+ * Added through the DiagnosticCommand MBean on a daemon thread so JMX startup
+ * stays off the boot path. Disable with -Dpzcore.tilejit=off.
+ */
+public final class PzCoreTileJit {
+    private static final String DIRECTIVE =
+        "[{ match: \"zombie/iso/IsoWorld.LoadTileDefinitions\","
+            + " c1: { inline: \"-*.*\" }, c2: { inline: \"-*.*\" } }]";
+
+    private PzCoreTileJit() {}
+
+    public static void install() {
+        if ("off".equals(System.getProperty("pzcore.tilejit"))) {
+            return;
+        }
+
+        Thread thread = new Thread(PzCoreTileJit::add, "pzcore-tilejit");
+        thread.setDaemon(true);
+        thread.start();
+    }
+
+    private static void add() {
+        Path file = null;
+        try {
+            file = Files.createTempFile("pzcore-tilejit", ".json");
+            Files.writeString(file, DIRECTIVE, StandardCharsets.UTF_8);
+
+            MBeanServer server = ManagementFactory.getPlatformMBeanServer();
+            ObjectName dcmd = new ObjectName(
+                "com.sun.management:type=DiagnosticCommand"
+            );
+            Object out = server.invoke(
+                dcmd,
+                "compilerDirectivesAdd",
+                new Object[] { new String[] { file.toString() } },
+                new String[] { String[].class.getName() }
+            );
+
+            String answer = String.valueOf(out).trim();
+            if (answer.startsWith("1 compiler directives added")) {
+                PzCoreLog.info("tilejit: directive added");
+            } else {
+                PzCoreLog.warn("tilejit unavailable: " + answer);
+            }
+        } catch (Throwable t) {
+            PzCoreLog.warn("tilejit unavailable: " + t);
+        } finally {
+            if (file != null) {
+                try {
+                    Files.deleteIfExists(file);
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+    }
+}

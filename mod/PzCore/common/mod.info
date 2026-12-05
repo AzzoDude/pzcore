@@ -1,0 +1,7 @@
+name=PzCore
+poster=poster.png
+id=PzCore
+description=Native performance core. Injects a Java agent (bytecode-level engine patches) plus a Rust backend at JVM startup. The first launch shows the path to the one-time installer; run Run-PzCore-Setup.cmd and it installs when the game exits, then restarts it.
+modversion=0.1.0
+author=AzzoDude
+icon=poster.png

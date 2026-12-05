@@ -91,6 +91,30 @@ pub extern "C" fn pzcore_load_start(
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn pzcore_load_pause() -> i32 {
+    catch_unwind(|| match load_service() {
+        Some(service) => {
+            service.pause();
+            pzcore_abi::PZ_OK
+        }
+        None => PZ_ERR_NOT_READY,
+    })
+    .unwrap_or(PZ_ERR_PANIC)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pzcore_load_resume() -> i32 {
+    catch_unwind(|| match load_service() {
+        Some(service) => {
+            service.resume();
+            pzcore_abi::PZ_OK
+        }
+        None => PZ_ERR_NOT_READY,
+    })
+    .unwrap_or(PZ_ERR_PANIC)
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn pzcore_load_stats(out: *mut u64) -> i32 {
     catch_unwind(|| match load_service() {
         Some(service) => service.write_stats(out),

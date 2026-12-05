@@ -41,13 +41,24 @@ val nativeFileName = when (nativePlatform) {
     else -> "libpzcore.so"
 }
 
-val nativeFile = rootProject.layout.projectDirectory.file(
+val nativeRoot = rootProject.layout.projectDirectory.dir("native")
+val nativeBaseline = rootProject.layout.projectDirectory.file(
     "native/$nativePlatform-$nativeArch/$nativeFileName"
 )
+// Bundle every CPU variant that was built: windows-x86_64, -v2, -v3, -v4.
+val nativePattern = "$nativePlatform-$nativeArch*/$nativeFileName"
+
+if (!nativeBaseline.asFile.exists()) {
+    throw GradleException(
+        "Missing ${nativeBaseline.asFile}. " +
+            "Build it with cargo and copy it to java/native/..."
+    )
+}
 
 tasks.processResources {
-    from(nativeFile) {
-        into("native/$nativePlatform-$nativeArch")
+    from(nativeRoot) {
+        into("native")
+        include(nativePattern)
     }
 }
 

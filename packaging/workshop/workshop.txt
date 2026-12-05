@@ -1,0 +1,38 @@
+version=1
+id=3850684666
+title=PzCore
+description=PzCore is a performance core for Project Zomboid 42.23. It is NOT a Lua-only mod.
+description=
+description=WHAT IT IS
+description=PzCore attaches a Java agent to the game JVM at startup and rewrites a small set of existing methods with ASM bytecode patches. A Rust native backend (loaded through the Foreign Function & Memory API) handles the data-heavy parts. Nothing in the base game files is replaced, and intro/TIS/Bink logos are untouched.
+description=
+description=WHAT IT OPTIMIZES
+description=- Tile-definition property cache (the seven base .tiles files; mods always use the stock parser)
+description=- In-memory chunk read/write cache with save-time invalidation
+description=- Redundant IsoWorld.checkVehiclesZones calls skipped (memoized)
+description=- Loot table parsing moved off the load thread (disabled for multiplayer clients)
+description=- MapCollisionData.init overlapped with the map-zone phase
+description=- Idle-time prefetch during the TIS/Bink logos and main menu (paused while the load screen runs)
+description=- JVM tuning: 6 GB heap and extra JIT compiler threads
+description=- Meta-grid loader raised from 8 to 16 threads (disable with -Dpzcore.metagrid.threads=8)
+description=
+description=CPU DISPATCH
+description=The native backend ships as baseline x86-64, v2 (AVX), v3 (AVX2) and v4 (AVX-512) builds. At startup the agent asks Windows which features the CPU supports, loads the best available variant and falls back to the next lower one. Force one with -Dpzcore.native.variant=baseline|v2|v3|v4.
+description=
+description=IMPORTANT: ONE-TIME MANUAL SETUP
+description=Project Zomboid's Lua sandbox does not allow a mod to launch a local file (openUrl only allows four https domains, and showFolderInDesktop rejects mod callers). So the first launch shows the installer path in-game. Open that folder in Explorer and run Run-PzCore-Setup.cmd once. It waits for the game to close, copies the agent, adds -javaagent to ProjectZomboid64.json (backup kept), then restarts the game automatically.
+description=Manual fallback: run Contents\mods\PzCore\install\Install-PzCore.ps1 (right-click -> Run with PowerShell, or: powershell -ExecutionPolicy Bypass -File Install-PzCore.ps1).
+description=
+description=SAFETY
+description=-Dpzcore.enabled=false disables every patch and leaves the game untouched.
+description=Per-feature switches: pzcore.cache.tiles=false, pzcore.async.itempicker=false, pzcore.async.collision=false, pzcore.load.disabled=true.
+description=If the native library or ABI does not match, PzCore disables itself instead of aborting the game.
+description=
+description=COMPATIBILITY
+description=Built for Project Zomboid 42.23.x, Java 25, Windows x86_64. The agent ships baseline and v2/v3/v4 native builds and selects the best one the CPU supports. Other game builds may skip patches they cannot find; check the console for "patched ..." lines.
+description=Single-player is the primary target. Multiplayer clients keep the load/chunk improvements but skip the async loot parse.
+description=
+description=UNINSTALL
+description=Run Contents\mods\PzCore\install\Uninstall-PzCore.ps1, or delete the -javaagent line from ProjectZomboid64.json and the %USERPROFILE%\Zomboid\PzCore folder.
+tags=Build 42;Framework;Misc;QoL;WIP
+visibility=private

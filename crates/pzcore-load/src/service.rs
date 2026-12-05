@@ -1,4 +1,4 @@
-use crossbeam_channel::unbounded;
+use crossbeam_channel::{unbounded, Sender};
 use pzcore_abi::{ABI_VERSION, AbiPlugin, PZ_MISS, PZ_OK, PluginHost, PluginInfo};
 use pzcore_chunk::ChunkCache;
 use std::any::TypeId;
@@ -8,14 +8,17 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::thread;
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::priority;
 use crate::scope::path_scope;
 
-const MAP_WORKERS: usize = 4;
-const MEDIA_BUDGET_BYTES: u64 = 64 * 1024 * 1024;
+const MAP_WORKERS: usize = 8;
+const MEDIA_WORKERS: usize = 8;
+const MEDIA_BUDGET_BYTES: u64 = 256 * 1024 * 1024;
+const SAVE_BUDGET_BYTES: u64 = 512 * 1024 * 1024;
 const MEDIA_MAX_FILE_BYTES: u64 = 4 * 1024 * 1024;
+const SAVE_MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
 
 #[derive(Default)]
 struct LoadStats {
@@ -23,6 +26,7 @@ struct LoadStats {
     chunk_bytes: AtomicU64,
     files: AtomicU64,
     file_bytes: AtomicU64,
+    save_bytes: AtomicU64,
     map_elapsed_ms: AtomicU64,
     media_elapsed_ms: AtomicU64,
 }
@@ -32,6 +36,7 @@ struct LoadStats {
 pub struct LoadService {
     chunk_cache: Option<Arc<ChunkCache>>,
     started: AtomicBool,
+    paused: Arc<AtomicBool>,
     stats: Arc<LoadStats>,
 }
 
@@ -40,8 +45,20 @@ impl LoadService {
         Self {
             chunk_cache,
             started: AtomicBool::new(false),
+            paused: Arc::new(AtomicBool::new(false)),
             stats: Arc::new(LoadStats::default()),
         }
+    }
+
+    /// Pauses all prefetch workers between files. Called when the load screen
+    /// starts so the prefetch can never compete with it.
+    pub fn pause(&self) {
+        self.paused.store(true, Ordering::Release);
+    }
+
+    /// Resumes prefetching after the load screen.
+    pub fn resume(&self) {
+        self.paused.store(false, Ordering::Release);
     }
 
     /// Starts the background map and media prefetchers exactly once.
@@ -53,6 +70,7 @@ impl LoadService {
         let cache = self.chunk_cache.clone();
         let stats = Arc::clone(&self.stats);
         let map_home = home_dir.clone();
+        let map_paused = Arc::clone(&self.paused);
 
         thread::Builder::new()
             .name("pzcore-load-map".to_string())
@@ -60,10 +78,14 @@ impl LoadService {
                 priority::set_below_normal();
                 let started = Instant::now();
 
-                if let Some(map_dir) = latest_map_dir(&map_home) {
-                    prefetch_map(cache, &map_dir, &stats);
-                }
+                for save_root in all_save_dirs(&map_home) {
+                    prefetch_save(&save_root, &map_paused, &stats);
 
+                    let map_dir = save_root.join("map");
+                    if map_dir.is_dir() {
+                        prefetch_map(cache.clone(), &map_dir, &map_paused, &stats);
+                    }
+                }
                 stats
                     .map_elapsed_ms
                     .store(started.elapsed().as_millis() as u64, Ordering::Relaxed);
@@ -71,6 +93,7 @@ impl LoadService {
             .ok();
 
         let stats = Arc::clone(&self.stats);
+        let media_paused = Arc::clone(&self.paused);
 
         thread::Builder::new()
             .name("pzcore-load-media".to_string())
@@ -78,7 +101,7 @@ impl LoadService {
                 priority::set_below_normal();
                 let started = Instant::now();
 
-                prefetch_media(&game_dir, &home_dir, &stats);
+                prefetch_media(&game_dir, &home_dir, &media_paused, &stats);
 
                 stats
                     .media_elapsed_ms
@@ -130,7 +153,12 @@ impl AbiPlugin for LoadPlugin {
     }
 }
 
-fn prefetch_map(cache: Option<Arc<ChunkCache>>, map_dir: &Path, stats: &Arc<LoadStats>) {
+fn prefetch_map(
+    cache: Option<Arc<ChunkCache>>,
+    map_dir: &Path,
+    paused: &Arc<AtomicBool>,
+    stats: &Arc<LoadStats>,
+) {
     let scope = path_scope(map_dir);
 
     let (tx, rx) = unbounded::<(i32, i32, PathBuf)>();
@@ -140,6 +168,7 @@ fn prefetch_map(cache: Option<Arc<ChunkCache>>, map_dir: &Path, stats: &Arc<Load
         let rx = rx.clone();
         let cache = cache.clone();
         let stats = Arc::clone(stats);
+        let paused = Arc::clone(paused);
 
         let handle = thread::Builder::new()
             .name("pzcore-load-chunk".to_string())
@@ -147,7 +176,15 @@ fn prefetch_map(cache: Option<Arc<ChunkCache>>, map_dir: &Path, stats: &Arc<Load
                 priority::set_below_normal();
 
                 while let Ok((wx, wy, path)) = rx.recv() {
+                    wait_if_paused(&paused);
+
                     let bytes = fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0);
+                    if bytes == 0
+                        || stats.save_bytes.load(Ordering::Relaxed) + bytes
+                            > SAVE_BUDGET_BYTES
+                    {
+                        continue;
+                    }
 
                     let inserted = match &cache {
                         Some(cache) => cache.preload_file(scope, wx, wy, &path),
@@ -157,6 +194,7 @@ fn prefetch_map(cache: Option<Arc<ChunkCache>>, map_dir: &Path, stats: &Arc<Load
                     if inserted {
                         stats.chunks.fetch_add(1, Ordering::Relaxed);
                         stats.chunk_bytes.fetch_add(bytes, Ordering::Relaxed);
+                        stats.save_bytes.fetch_add(bytes, Ordering::Relaxed);
                     }
                 }
             })
@@ -173,6 +211,8 @@ fn prefetch_map(cache: Option<Arc<ChunkCache>>, map_dir: &Path, stats: &Arc<Load
         };
 
         for wx_dir in wx_dirs.flatten() {
+            wait_if_paused(paused);
+
             if !is_dir(&wx_dir) {
                 continue;
             }
@@ -210,13 +250,56 @@ fn prefetch_map(cache: Option<Arc<ChunkCache>>, map_dir: &Path, stats: &Arc<Load
     }
 }
 
-fn prefetch_media(game_dir: &Path, home_dir: &Path, stats: &LoadStats) {
+fn prefetch_media(
+    game_dir: &Path,
+    home_dir: &Path,
+    paused: &Arc<AtomicBool>,
+    stats: &Arc<LoadStats>,
+) {
+    let (tx, rx) = unbounded::<PathBuf>();
+    let mut workers = Vec::with_capacity(MEDIA_WORKERS);
+
+    for _ in 0..MEDIA_WORKERS {
+        let rx = rx.clone();
+        let paused = Arc::clone(paused);
+        let stats = Arc::clone(stats);
+
+        let handle = thread::Builder::new()
+            .name("pzcore-load-media".to_string())
+            .spawn(move || {
+                priority::set_below_normal();
+
+                while let Ok(path) = rx.recv() {
+                    wait_if_paused(&paused);
+                    read_and_count(&path, &stats);
+                }
+            })
+            .ok();
+
+        if let Some(handle) = handle {
+            workers.push(handle);
+        }
+    }
+
+    // Lotheaders first: the meta-grid threads need them early. They are
+    // separate from the 4 GB of lotpacks.
+    send_tree(
+        &game_dir.join("media").join("maps"),
+        paused,
+        &tx,
+        stats,
+        is_lotheader,
+    );
+
     let mut roots = Vec::new();
     roots.push(home_dir.join("Zomboid").join("mods"));
     roots.push(game_dir.join("mods"));
     roots.push(game_dir.join("media").join("scripts"));
     roots.push(game_dir.join("media").join("tile_definitions"));
     roots.push(game_dir.join("media").join("lua"));
+    // Map Lua/objects only; lotpacks and lotheaders are filtered above.
+    roots.push(game_dir.join("media").join("maps"));
+    roots.push(game_dir.join("media").join("models"));
 
     if let Some(workshop) = workshop_root(game_dir) {
         roots.push(workshop);
@@ -227,14 +310,28 @@ fn prefetch_media(game_dir: &Path, home_dir: &Path, stats: &LoadStats) {
             break;
         }
 
-        warm_tree(&root, stats);
+        send_tree(&root, paused, &tx, stats, warm_extension);
+    }
+
+    drop(tx);
+
+    for worker in workers {
+        worker.join().ok();
     }
 }
 
-fn warm_tree(root: &Path, stats: &LoadStats) {
+fn send_tree(
+    root: &Path,
+    paused: &Arc<AtomicBool>,
+    tx: &Sender<PathBuf>,
+    stats: &LoadStats,
+    wanted: fn(&Path) -> bool,
+) {
     let mut stack = vec![root.to_path_buf()];
 
     while let Some(dir) = stack.pop() {
+        wait_if_paused(paused);
+
         if stats.file_bytes.load(Ordering::Relaxed) >= MEDIA_BUDGET_BYTES {
             return;
         }
@@ -253,7 +350,7 @@ fn warm_tree(root: &Path, stats: &LoadStats) {
                 continue;
             }
 
-            if !file_type.is_file() || !warm_extension(&entry.path()) {
+            if !file_type.is_file() || !wanted(&entry.path()) {
                 continue;
             }
 
@@ -265,20 +362,146 @@ fn warm_tree(root: &Path, stats: &LoadStats) {
             if len == 0 || len > MEDIA_MAX_FILE_BYTES {
                 continue;
             }
-
             if stats.file_bytes.load(Ordering::Relaxed) + len > MEDIA_BUDGET_BYTES {
                 continue;
             }
 
-            let Ok(mut file) = File::open(entry.path()) else {
+            if tx.send(entry.path()).is_err() {
+                return;
+            }
+        }
+    }
+}
+
+fn read_and_count(path: &Path, stats: &LoadStats) {
+    let Ok(meta) = fs::metadata(path) else {
+        return;
+    };
+
+    let len = meta.len();
+    if len == 0 || len > MEDIA_MAX_FILE_BYTES {
+        return;
+    }
+    if stats.file_bytes.load(Ordering::Relaxed) + len > MEDIA_BUDGET_BYTES {
+        return;
+    }
+
+    if warm_file(path) {
+        stats.files.fetch_add(1, Ordering::Relaxed);
+        stats.file_bytes.fetch_add(len, Ordering::Relaxed);
+    }
+}
+
+/// Save-root files (`map_meta.bin`, `map_zone.bin`, `players.db`, ...) and the
+/// per-cell meta files are all read on the loading thread.
+fn prefetch_save(save_root: &Path, paused: &Arc<AtomicBool>, stats: &LoadStats) {
+    wait_if_paused(paused);
+
+    if let Ok(entries) = fs::read_dir(save_root) {
+        for entry in entries.flatten() {
+            wait_if_paused(paused);
+
+            let Ok(file_type) = entry.file_type() else {
+                continue;
+            };
+            if !file_type.is_file() {
+                continue;
+            }
+
+            let Ok(meta) = entry.metadata() else {
+                continue;
+            };
+            let len = meta.len();
+            if len == 0 || len > SAVE_MAX_FILE_BYTES {
+                continue;
+            }
+            if stats.save_bytes.load(Ordering::Relaxed) + len > SAVE_BUDGET_BYTES {
+                continue;
+            }
+
+            if warm_file(&entry.path()) {
+                stats.save_bytes.fetch_add(len, Ordering::Relaxed);
+            }
+        }
+    }
+
+    warm_tree_direct(&save_root.join("metagrid"), paused, stats, is_bin);
+}
+
+fn warm_tree_direct(
+    root: &Path,
+    paused: &Arc<AtomicBool>,
+    stats: &LoadStats,
+    wanted: fn(&Path) -> bool,
+) {
+    let mut stack = vec![root.to_path_buf()];
+
+    while let Some(dir) = stack.pop() {
+        wait_if_paused(paused);
+
+        if stats.save_bytes.load(Ordering::Relaxed) >= SAVE_BUDGET_BYTES {
+            return;
+        }
+
+        let Ok(entries) = fs::read_dir(&dir) else {
+            continue;
+        };
+
+        for entry in entries.flatten() {
+            let Ok(file_type) = entry.file_type() else {
                 continue;
             };
 
-            if io::copy(&mut file, &mut io::sink()).is_ok() {
-                stats.files.fetch_add(1, Ordering::Relaxed);
-                stats.file_bytes.fetch_add(len, Ordering::Relaxed);
+            if file_type.is_dir() {
+                stack.push(entry.path());
+                continue;
+            }
+
+            if !file_type.is_file() || !wanted(&entry.path()) {
+                continue;
+            }
+
+            let Ok(meta) = entry.metadata() else {
+                continue;
+            };
+
+            let len = meta.len();
+            if len == 0 || len > SAVE_MAX_FILE_BYTES {
+                continue;
+            }
+            if stats.save_bytes.load(Ordering::Relaxed) + len > SAVE_BUDGET_BYTES {
+                continue;
+            }
+
+            if warm_file(&entry.path()) {
+                stats.save_bytes.fetch_add(len, Ordering::Relaxed);
             }
         }
+    }
+}
+
+fn warm_file(path: &Path) -> bool {
+    let Ok(mut file) = File::open(path) else {
+        return false;
+    };
+    io::copy(&mut file, &mut io::sink()).is_ok()
+}
+
+fn is_lotheader(path: &Path) -> bool {
+    path.extension()
+        .map(|ext| ext.eq_ignore_ascii_case("lotheader"))
+        .unwrap_or(false)
+}
+
+fn is_bin(path: &Path) -> bool {
+    path.extension()
+        .map(|ext| ext.eq_ignore_ascii_case("bin"))
+        .unwrap_or(false)
+}
+
+fn wait_if_paused(paused: &AtomicBool) {
+    while paused.load(Ordering::Acquire) {
+        thread::sleep(Duration::from_millis(25));
     }
 }
 
@@ -293,21 +516,24 @@ fn warm_extension(path: &Path) -> bool {
     )
 }
 
-fn latest_map_dir(home_dir: &Path) -> Option<PathBuf> {
+fn all_save_dirs(home_dir: &Path) -> Vec<PathBuf> {
     let saves_root = home_dir.join("Zomboid").join("Saves");
-    let modes = fs::read_dir(saves_root).ok()?;
-    let mut best: Option<(SystemTime, PathBuf)> = None;
+    let Ok(modes) = fs::read_dir(saves_root) else {
+        return Vec::new();
+    };
+
+    let mut saves: Vec<(SystemTime, PathBuf)> = Vec::new();
 
     for mode in modes.flatten() {
         if !is_dir(&mode) {
             continue;
         }
 
-        let Ok(saves) = fs::read_dir(mode.path()) else {
+        let Ok(entries) = fs::read_dir(mode.path()) else {
             continue;
         };
 
-        for save in saves.flatten() {
+        for save in entries.flatten() {
             if !is_dir(&save) {
                 continue;
             }
@@ -321,14 +547,12 @@ fn latest_map_dir(home_dir: &Path) -> Option<PathBuf> {
                 .metadata()
                 .and_then(|meta| meta.modified())
                 .unwrap_or(UNIX_EPOCH);
-
-            if best.as_ref().map_or(true, |(time, _)| modified > *time) {
-                best = Some((modified, map));
-            }
+            saves.push((modified, save.path()));
         }
     }
 
-    best.map(|(_, path)| path)
+    saves.sort_by(|a, b| b.0.cmp(&a.0));
+    saves.into_iter().map(|(_, path)| path).collect()
 }
 
 fn workshop_root(game_dir: &Path) -> Option<PathBuf> {
