@@ -16,6 +16,12 @@ import static io.pzcore.patch.PatchSupport.*;
 public final class AnimationPatcher {
     private AnimationPatcher() {}
 
+    @PzPatch(
+        id = "animationSet",
+        targets = "zombie/core/skinnedmodel/advancedanimation/AnimationSet",
+        early = true,
+        description = "Synchronized animation-set warm"
+    )
     public static byte[] patchAnimationSet(byte[] classfileBuffer) {
         try {
             ClassReader reader = new ClassReader(classfileBuffer);
@@ -47,6 +53,12 @@ public final class AnimationPatcher {
         }
     }
 
+    @PzPatch(
+        id = "advancedAnimator",
+        targets = "zombie/core/skinnedmodel/advancedanimation/AdvancedAnimator",
+        early = true,
+        description = "Wait for menu animation warm"
+    )
     public static byte[] patchAdvancedAnimator(byte[] classfileBuffer) {
         try {
             ClassReader reader = new ClassReader(classfileBuffer);

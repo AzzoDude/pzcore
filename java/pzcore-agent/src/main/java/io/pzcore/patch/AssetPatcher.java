@@ -8,6 +8,12 @@ import static io.pzcore.patch.PatchSupport.*;
 
 
 public final class AssetPatcher {
+    @PzPatch(
+        id = "textureAsset",
+        targets = "zombie/core/textures/TextureIDAssetManager",
+        early = true,
+        description = "Adaptive direct-buffer budget"
+    )
     public static byte[] patchTextureAssetManager(byte[] classfileBuffer) {
         try {
             ClassReader reader = new ClassReader(classfileBuffer);
@@ -63,6 +69,12 @@ public final class AssetPatcher {
      * core count (capped) so texture and model tasks can actually run in
      * parallel with the load.
      */
+    @PzPatch(
+        id = "fileSystem",
+        targets = "zombie/fileSystem/FileSystemImpl",
+        early = true,
+        description = "Wider asset worker pool"
+    )
     public static byte[] patchFileSystemImpl(byte[] classfileBuffer) {
         try {
             ClassReader reader = new ClassReader(classfileBuffer);

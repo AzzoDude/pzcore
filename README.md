@@ -23,6 +23,49 @@ loaded through the Foreign Function & Memory API.
 Nothing in the base game is replaced, and the intro/TIS/Bink logos are
 untouched.
 
+### Patch manifest
+
+Each patcher method declares its own entry, so the class list lives next to
+the code that uses it:
+
+```java
+@PzPatch(
+    id = "chunk",
+    targets = "zombie.iso.IsoChunk",
+    early = true,
+    description = "Chunk cache read/write"
+)
+public static byte[] patchIsoChunk(byte[] classfileBuffer) { ... }
+```
+
+At startup the agent scans its own classes for `@PzPatch` and builds one
+class-name lookup. There is no duplicated class list and no hardcoded dispatch
+table in the transformer. Targets accept either `zombie.iso.IsoChunk` or
+`zombie/iso/IsoChunk`; both normalize to the JVM form the transformer sees.
+
+To override without a rebuild, create
+`%USERPROFILE%\Zomboid\PzCore\patch.properties`:
+
+```properties
+# turn one patch off
+patch.model.enabled=false
+
+# follow a class if a game update renames or moves it
+patch.world.class=zombie.iso.IsoWorldRenamed
+
+# one patch, several classes
+patch.textureAsset.classes=zombie.core.textures.TextureIDAssetManager,zombie.core.textures.Other
+```
+
+Keys: `class`/`classes`, `enabled`, `early` (retransform if already loaded at
+agent start). Only ids declared by `@PzPatch` are accepted, so the file cannot
+inject code; unknown ids and keys log a warning. The effective set is logged
+once:
+
+```
+[PzCore] INFO  patches active=20 disabled=0 ids=19 userOverrides=false scanMs=45
+```
+
 ## Repo layout
 
 ```
@@ -90,9 +133,10 @@ powershell -ExecutionPolicy Bypass -File Install-PzCore.ps1
 ```
 
 The installer copies the jar to `%USERPROFILE%\Zomboid\PzCore\` and adds the
-agent (with a JSON backup). It also applies the Phase 2 JVM tuning:
-`-Xmx6g` and `-XX:CICompilerCount=4`. Pass `-NoJvmTuning` to skip that.
-(CDS/AOT archiving is not used: it is unsupported together with a Java agent.)
+agent (with a JSON backup). It leaves the game's JVM arguments alone; a large
+heap such as `-Xmx8g` helps big mod lists but is set manually because a game
+update rewrites `ProjectZomboid64.json`. (CDS/AOT archiving is not used: it is
+unsupported together with a Java agent.)
 
 `Uninstall-PzCore.ps1` removes the agent and the status files.
 

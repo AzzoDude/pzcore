@@ -45,6 +45,19 @@ public final class PzCoreTileJit {
         thread.start();
     }
 
+    /** Reads the leading count from "N compiler directives added". */
+    private static int addedCount(String answer) {
+        int space = answer.indexOf(' ');
+        if (space <= 0) {
+            return 0;
+        }
+        try {
+            return Integer.parseInt(answer.substring(0, space));
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
     private static void add() {
         Path file = null;
         try {
@@ -63,8 +76,8 @@ public final class PzCoreTileJit {
             );
 
             String answer = String.valueOf(out).trim();
-            if (answer.startsWith("1 compiler directives added")) {
-                PzCoreLog.info("tilejit: directive added");
+            if (addedCount(answer) > 0) {
+                PzCoreLog.info("tilejit: " + answer);
             } else {
                 PzCoreLog.warn("tilejit unavailable: " + answer);
             }

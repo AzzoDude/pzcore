@@ -8,6 +8,11 @@ import static io.pzcore.patch.PatchSupport.*;
 
 
 public final class WorldPatcher {
+    @PzPatch(
+        id = "world",
+        targets = "zombie/iso/IsoWorld",
+        description = "World setup, phase timing, async work"
+    )
     public static byte[] patchIsoWorld(byte[] classfileBuffer, boolean retransform) {
         try {
             ClassReader reader = new ClassReader(classfileBuffer);

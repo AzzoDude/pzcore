@@ -8,6 +8,12 @@ import static io.pzcore.patch.PatchSupport.*;
 
 
 public final class ModdingPatcher {
+    @PzPatch(
+        id = "activeMods",
+        targets = "zombie/modding/ActiveMods",
+        early = true,
+        description = "Skip PzCore-only Lua reset"
+    )
     public static byte[] patchActiveMods(byte[] classfileBuffer) {
         try {
             ClassReader reader = new ClassReader(classfileBuffer);
@@ -74,6 +80,12 @@ public final class ModdingPatcher {
      * buffers are live. That gate, not disk or CPU, is the asset barrier on a
      * large tile-pack list. Replace the literal with a heap-scaled budget.
      */
+    @PzPatch(
+        id = "luaManager",
+        targets = "zombie/Lua/LuaManager",
+        early = true,
+        description = "Lua directory scan"
+    )
     public static byte[] patchLuaManager(byte[] classfileBuffer) {
         try {
             ClassReader reader = new ClassReader(classfileBuffer);
@@ -138,6 +150,12 @@ public final class ModdingPatcher {
      * Model.CreateShader blocks on the render thread even for an already
      * compiled shader. Answer repeats from a cache on the calling thread.
      */
+    @PzPatch(
+        id = "zomboidFs",
+        targets = "zombie/ZomboidFileSystem",
+        early = true,
+        description = "Mod tree walk and tile-cache save"
+    )
     public static byte[] patchZomboidFileSystem(byte[] classfileBuffer) {
         try {
             ClassReader reader = new ClassReader(classfileBuffer);

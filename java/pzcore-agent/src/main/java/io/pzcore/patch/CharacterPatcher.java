@@ -15,6 +15,12 @@ import static io.pzcore.patch.PatchSupport.*;
 public final class CharacterPatcher {
     private CharacterPatcher() {}
 
+    @PzPatch(
+        id = "movingObject",
+        targets = "zombie/iso/IsoMovingObject",
+        early = true,
+        description = "Sprite creation timing"
+    )
     public static byte[] patchIsoMovingObject(byte[] classfileBuffer) {
         try {
             ClassReader reader = new ClassReader(classfileBuffer);
@@ -55,6 +61,12 @@ public final class CharacterPatcher {
         }
     }
 
+    @PzPatch(
+        id = "gameCharacter",
+        targets = "zombie/characters/IsoGameCharacter",
+        early = true,
+        description = "Player super-chain timing"
+    )
     public static byte[] patchIsoGameCharacter(byte[] classfileBuffer) {
         try {
             ClassReader reader = new ClassReader(classfileBuffer);

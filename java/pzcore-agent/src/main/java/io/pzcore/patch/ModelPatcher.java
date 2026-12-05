@@ -8,6 +8,12 @@ import static io.pzcore.patch.PatchSupport.*;
 
 
 public final class ModelPatcher {
+    @PzPatch(
+        id = "isoPlayer",
+        targets = "zombie/characters/IsoPlayer",
+        early = true,
+        description = "Player constructor timing"
+    )
     public static byte[] patchIsoPlayer(byte[] classfileBuffer) {
         try {
             ClassReader reader = new ClassReader(classfileBuffer);
@@ -110,6 +116,12 @@ public final class ModelPatcher {
         }
     }
 
+    @PzPatch(
+        id = "model",
+        targets = "zombie/core/skinnedmodel/model/Model",
+        early = true,
+        description = "Model shader cache"
+    )
     public static byte[] patchModel(byte[] classfileBuffer) {
         try {
             ClassReader reader = new ClassReader(classfileBuffer);

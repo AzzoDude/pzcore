@@ -8,6 +8,12 @@ import static io.pzcore.patch.PatchSupport.*;
 
 
 public final class ChunkPatcher {
+    @PzPatch(
+        id = "chunk",
+        targets = "zombie/iso/IsoChunk",
+        early = true,
+        description = "Chunk cache read/write"
+    )
     public static byte[] patchIsoChunk(byte[] classfileBuffer) {
         try {
             ClassReader reader = new ClassReader(classfileBuffer);

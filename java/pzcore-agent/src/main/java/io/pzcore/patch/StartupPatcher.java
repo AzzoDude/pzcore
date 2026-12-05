@@ -8,6 +8,11 @@ import static io.pzcore.patch.PatchSupport.*;
 
 
 public final class StartupPatcher {
+    @PzPatch(
+        id = "gameLoading",
+        targets = "zombie/gameStates/GameLoadingState",
+        description = "Load profile markers"
+    )
     public static byte[] patchGameLoading(byte[] classfileBuffer) {
         try {
             ClassReader reader = new ClassReader(classfileBuffer);
@@ -52,6 +57,12 @@ public final class StartupPatcher {
      * loadLocalPlayer(), which can block for many seconds. Phase marks split
      * those calls and the IsoPlayer byte load on the file path.
      */
+    @PzPatch(
+        id = "isoCell",
+        targets = "zombie/iso/IsoCell",
+        early = true,
+        description = "Player load timing"
+    )
     public static byte[] patchIsoCell(byte[] classfileBuffer) {
         try {
             ClassReader reader = new ClassReader(classfileBuffer);
@@ -106,6 +117,14 @@ public final class StartupPatcher {
         }
     }
 
+    @PzPatch(
+        id = "startupIdle",
+        targets = {
+            "zombie/gameStates/TISLogoState",
+            "zombie/gameStates/MainScreenState"
+        },
+        description = "Idle prefetch and menu warm-up"
+    )
     public static byte[] patchStartupIdle(byte[] classfileBuffer) {
         try {
             ClassReader reader = new ClassReader(classfileBuffer);
@@ -188,6 +207,12 @@ public final class StartupPatcher {
         }
     }
 
+    @PzPatch(
+        id = "playerDb",
+        targets = "zombie/savefile/PlayerDB",
+        early = true,
+        description = "Player construction timing"
+    )
     public static byte[] patchPlayerDb(byte[] classfileBuffer) {
         try {
             ClassReader reader = new ClassReader(classfileBuffer);

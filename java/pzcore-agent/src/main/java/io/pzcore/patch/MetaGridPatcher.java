@@ -13,6 +13,11 @@ public final class MetaGridPatcher {
         return Math.max(2, Math.min(32, threads));
     }
 
+    @PzPatch(
+        id = "metaGrid",
+        targets = "zombie/iso/IsoMetaGrid",
+        description = "Meta-grid cache and loader threads"
+    )
     public static byte[] patchIsoMetaGrid(byte[] classfileBuffer) {
         try {
             int threads = metaGridThreads();
@@ -237,6 +242,11 @@ public final class MetaGridPatcher {
         return patched;
     }
 
+    @PzPatch(
+        id = "metaGridThread",
+        targets = "zombie/iso/IsoMetaGrid$MetaGridLoaderThread",
+        description = "Meta-grid loader stride"
+    )
     public static byte[] patchMetaGridThread(byte[] classfileBuffer) {
         try {
             int threads = metaGridThreads();

@@ -8,6 +8,7 @@ import java.util.List;
 
 public final class PzCoreAgent {
     private static volatile Instrumentation instrumentation;
+    private static volatile GamePatchTransformer transformer;
     private static volatile boolean loadPrefetchStarted;
 
     private PzCoreAgent() {}
@@ -66,26 +67,15 @@ public final class PzCoreAgent {
         }, "pzcore-summary"));
 
         try {
-            inst.addTransformer(new GamePatchTransformer(), true);
+            GamePatchTransformer patchTransformer = new GamePatchTransformer();
+            transformer = patchTransformer;
+            inst.addTransformer(patchTransformer, true);
 
             // Some classes are already linked before premain in some launches.
-            // Retransform them now so their hooks are guaranteed to be live.
+            // Retransform the manifest's early entries so their hooks are live.
             for (Class<?> type : inst.getAllLoadedClasses()) {
                 String name = type.getName();
-                if (!"zombie.iso.IsoChunk".equals(name)
-                    && !"zombie.modding.ActiveMods".equals(name)
-                    && !"zombie.core.textures.TextureIDAssetManager".equals(name)
-                    && !"zombie.fileSystem.FileSystemImpl".equals(name)
-                    && !"zombie.ZomboidFileSystem".equals(name)
-                    && !"zombie.Lua.LuaManager".equals(name)
-                    && !"zombie.core.skinnedmodel.model.Model".equals(name)
-                    && !"zombie.characters.IsoPlayer".equals(name)
-                    && !"zombie.savefile.PlayerDB".equals(name)
-                    && !"zombie.iso.IsoCell".equals(name)
-                    && !"zombie.characters.IsoGameCharacter".equals(name)
-                    && !"zombie.iso.IsoMovingObject".equals(name)
-                    && !"zombie.core.skinnedmodel.advancedanimation.AnimationSet".equals(name)
-                    && !"zombie.core.skinnedmodel.advancedanimation.AdvancedAnimator".equals(name)) {
+                if (!patchTransformer.isEarlyClass(name.replace('.', '/'))) {
                     continue;
                 }
                 try {
@@ -165,11 +155,17 @@ public final class PzCoreAgent {
             return;
         }
 
+        String gridClass = manifestClass(
+            "metaGrid", "zombie/iso/IsoMetaGrid"
+        );
+        String threadClass = manifestClass(
+            "metaGridThread", "zombie/iso/IsoMetaGrid$MetaGridLoaderThread"
+        );
+
         List<Class<?>> targets = new ArrayList<>();
         for (Class<?> type : inst.getAllLoadedClasses()) {
-            String name = type.getName();
-            if ("zombie.iso.IsoMetaGrid".equals(name)
-                || "zombie.iso.IsoMetaGrid$MetaGridLoaderThread".equals(name)) {
+            String name = type.getName().replace('.', '/');
+            if (gridClass.equals(name) || threadClass.equals(name)) {
                 targets.add(type);
             }
         }
@@ -189,6 +185,19 @@ public final class PzCoreAgent {
     }
 
     /**
+     * Current class internal name for a manifest id, falling back to the
+     * built-in default when the transformer is not installed yet.
+     */
+    private static String manifestClass(String id, String fallback) {
+        GamePatchTransformer patchTransformer = transformer;
+        if (patchTransformer == null) {
+            return fallback;
+        }
+        String mapped = patchTransformer.className(id);
+        return mapped == null || mapped.isBlank() ? fallback : mapped;
+    }
+
+    /**
      * Late retransform used before tile definitions are parsed. PZ has shown
      * cases where the early IsoWorld transform is not the copy used by the
      * loading thread; retransforming the loaded class closes that gap.
@@ -199,8 +208,9 @@ public final class PzCoreAgent {
             return;
         }
 
+        String worldClass = manifestClass("world", "zombie/iso/IsoWorld");
         for (Class<?> type : inst.getAllLoadedClasses()) {
-            if (!"zombie.iso.IsoWorld".equals(type.getName())) {
+            if (!worldClass.equals(type.getName().replace('.', '/'))) {
                 continue;
             }
 
