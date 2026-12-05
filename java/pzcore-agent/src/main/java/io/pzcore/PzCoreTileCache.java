@@ -119,24 +119,32 @@ public final class PzCoreTileCache {
      * load only pays the small apply step.
      */
     public static synchronized void prereadAsync() {
-        if (!ENABLED || loaded || prereadThread != null) {
+        if (!ENABLED) {
+            return;
+        }
+        Thread current = prereadThread;
+        if (current != null && current.isAlive()) {
             return;
         }
 
         Thread thread = new Thread(() -> {
-            long start = System.nanoTime();
-            Prepared prepared = readCache();
-            preread = prepared;
-            long ms = (System.nanoTime() - start) / 1_000_000L;
-            if (prepared == null) {
-                PzCoreLog.info("tile cache preread miss");
-            } else {
-                PzCoreLog.info(
-                    "tile cache preread files=" + prepared.files.size()
-                        + " images=" + prepared.images.size()
-                        + " properties=" + prepared.properties.size()
-                        + " ms=" + ms
-                );
+            try {
+                long start = System.nanoTime();
+                Prepared prepared = readCache();
+                preread = prepared;
+                long ms = (System.nanoTime() - start) / 1_000_000L;
+                if (prepared == null) {
+                    PzCoreLog.info("tile cache preread miss");
+                } else {
+                    PzCoreLog.info(
+                        "tile cache preread files=" + prepared.files.size()
+                            + " images=" + prepared.images.size()
+                            + " properties=" + prepared.properties.size()
+                            + " ms=" + ms
+                    );
+                }
+            } finally {
+                prereadThread = null;
             }
         }, "pzcore-tile-preread");
         thread.setDaemon(true);

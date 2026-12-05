@@ -13,7 +13,7 @@ loaded through the Foreign Function & Memory API.
 | Area | Patch |
 | --- | --- |
 | Tile definitions | Caches the property pass for the seven base-game `.tiles` files; mods always use the stock parser |
-| Meta grid | Builds the lotheader grid once per world seed and replays it on later launches |
+| Meta grid | Builds the lotheader grid once per save and replays it on later launches |
 | Chunks | In-memory read/write cache, invalidated when a chunk is saved |
 | `IsoWorld.checkVehiclesZones` | Memoizes the meta-grid identity and skips redundant calls |
 | Loot tables | `ItemPickerJava.Parse` runs on a worker during the load screen (disabled for multiplayer clients) |
@@ -157,6 +157,8 @@ Per-feature switches:
 | --- | --- | --- |
 | `pzcore.cache.tiles` | `true` | Tile-definition property cache |
 | `pzcore.metacache.disabled` | `false` | Disable the persistent meta-grid cache |
+| `pzcore.metacache.keep` | `0` | Max saves that keep a meta cache; `0` keeps all existing saves |
+| `pzcore.asset.threads` | auto (cap 12) | File/image asset-pool threads; raise to test a cold `assetWait` |
 | `pzcore.async.itempicker` | `true` | Off-thread loot-table parse |
 | `pzcore.async.collision` | `true` | Overlapped `MapCollisionData.init` |
 | `pzcore.load.disabled` | `false` | Native map/media prefetch |
@@ -179,10 +181,14 @@ anything for a mod update:
   marks itself tainted and stays off for that load.
 - The chunk cache is per-process and in-memory; chunks come from the save.
   There is no cross-session chunk file to go stale.
-- The meta-grid cache is stored per world seed in `Zomboid\PzCore`, keyed by
-  the game version, map folder set, and each `.lotheader` size + mtime. A map
-  or game update invalidates it; the next launch rebuilds it and writes a new
-  file. The first launch after installing or updating is therefore a miss.
+- The meta-grid cache is stored per save in `Zomboid\PzCore\cache`, keyed by
+  the save directory, the game version, the map folder set, and each
+  `.lotheader` size + mtime. Two saves with the same seed (for example the
+  tutorial and a normal save) no longer share or overwrite one file. A map or
+  game update invalidates that save's cache; the next launch rebuilds it and
+  writes a new file. The first launch after installing or updating is
+  therefore a miss. `-Dpzcore.metacache.keep=N` caps how many saves keep a
+  cache; the default `0` keeps every save that still exists.
 - `ItemPickerJava.Parse` runs once per load, *after* mod Lua has loaded, so a
   restart picks up new loot tables. A mid-session Lua hot-reload does not
   re-run it — same as vanilla.

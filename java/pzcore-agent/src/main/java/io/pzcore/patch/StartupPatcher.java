@@ -10,7 +10,10 @@ import static io.pzcore.patch.PatchSupport.*;
 public final class StartupPatcher {
     @PzPatch(
         id = "gameLoading",
-        targets = "zombie/gameStates/GameLoadingState",
+        targets = {
+            "zombie/gameStates/GameLoadingState",
+            "zombie/gameStates/GameLoadingState$1"
+        },
         description = "Load profile markers"
     )
     public static byte[] patchGameLoading(byte[] classfileBuffer) {
@@ -21,6 +24,7 @@ public final class StartupPatcher {
 
             boolean patchedReset = false;
             boolean patchedFinish = false;
+            boolean patchedAssetWait = false;
 
             for (MethodNode method : node.methods) {
                 if ("enter".equals(method.name) && "()V".equals(method.desc)) {
@@ -32,8 +36,9 @@ public final class StartupPatcher {
                     patchedFinish = true;
                 }
             }
+            patchedAssetWait = patchAssetWait(node);
 
-            if (!patchedReset && !patchedFinish) {
+            if (!patchedReset && !patchedFinish && !patchedAssetWait) {
                 return null;
             }
 
@@ -43,12 +48,65 @@ public final class StartupPatcher {
             PzCoreLog.info(
                 "patched GameLoadingState profile: beginLoad=" + patchedReset
                     + " sendDone=" + patchedFinish
+                    + " assetWait=" + patchedAssetWait
             );
             return writer.toByteArray();
         } catch (Throwable t) {
             PzCoreLog.warn("GameLoadingState profile patch failed: " + t);
             return null;
         }
+    }
+
+    /**
+     * Times the asset barrier. The loading thread waits here until
+     * ModelManager has finished animations and the file system queue is empty;
+     * this was the hidden ~8 s tail of the first load.
+     */
+    private static boolean patchAssetWait(ClassNode node) {
+        for (MethodNode method : node.methods) {
+            AbstractInsnNode start = findPrintln(
+                method, "bWaitForAssetLoadingToFinish2 start"
+            );
+            AbstractInsnNode end = findPrintln(
+                method, "bWaitForAssetLoadingToFinish2 end"
+            );
+            if (start == null || end == null) {
+                continue;
+            }
+
+            boolean already = false;
+            for (AbstractInsnNode insn : method.instructions.toArray()) {
+                if (insn instanceof LdcInsnNode ldc
+                    && "assetWait".equals(ldc.cst)) {
+                    already = true;
+                    break;
+                }
+            }
+            if (!already) {
+                insertMarkAfter(method, start, "assetWaitStart");
+                insertMarkAfter(method, end, "assetWait");
+            }
+            return true;
+        }
+        return false;
+    }
+
+    private static AbstractInsnNode findPrintln(MethodNode method, String text) {
+        for (AbstractInsnNode insn : method.instructions.toArray()) {
+            if (!(insn instanceof LdcInsnNode ldc)
+                || !text.equals(ldc.cst)) {
+                continue;
+            }
+            AbstractInsnNode next = insn.getNext();
+            while (next != null && !(next instanceof MethodInsnNode)) {
+                next = next.getNext();
+            }
+            if (next instanceof MethodInsnNode call
+                && "println".equals(call.name)) {
+                return call;
+            }
+        }
+        return null;
     }
 
     /**

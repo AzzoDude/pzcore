@@ -13,9 +13,9 @@ import java.util.concurrent.Executors;
  * disk or CPU.
  *
  * The budget scales with the heap (half, capped at 2 GB) and the pool uses the
- * available cores. Both are conservative: the cap is the point where the
- * upstream mod measured no further gain, and the pool stays at 8 so it does
- * not starve the render/main threads.
+ * available cores, capped at 12 so the render/main threads keep a core pair.
+ * Override the pool with -Dpzcore.asset.threads=N when a machine has headroom
+ * or needs fewer workers.
  */
 public final class PzCoreAssetBudget {
     private static final long MIN_BUDGET = 64L * 1024 * 1024;
@@ -46,10 +46,15 @@ public final class PzCoreAssetBudget {
     }
 
     public static int assetThreads() {
+        int override = Integer.getInteger("pzcore.asset.threads", 0);
+        if (override > 0) {
+            return Math.max(1, Math.min(override, 32));
+        }
+
         int cores = Runtime.getRuntime().availableProcessors();
         if (cores <= 4) {
             return Math.max(2, cores);
         }
-        return Math.max(4, Math.min(cores - 2, 8));
+        return Math.max(4, Math.min(cores - 2, 12));
     }
 }

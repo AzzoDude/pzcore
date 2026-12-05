@@ -192,7 +192,15 @@ public final class PzCoreMetaCache {
         try {
             Path cache = cacheFile();
             if (!Files.isRegularFile(cache)) {
-                return false;
+                // One-time migration from the old seed-only name, but only if
+                // its header still belongs to this save (the tutorial used to
+                // overwrite that shared file).
+                Path legacy = legacyCacheFile();
+                if (legacyMatchesCurrentSave(legacy)) {
+                    cache = legacy;
+                } else {
+                    return false;
+                }
             }
 
             long start = System.nanoTime();
@@ -363,7 +371,8 @@ public final class PzCoreMetaCache {
                 }
 
                 PzCoreLog.info(
-                    "meta cache saved rooms=" + data.rooms.size()
+                    "meta cache saved file=" + cache.getFileName()
+                        + " rooms=" + data.rooms.size()
                         + " buildings=" + data.buildings.size()
                         + " cells=" + data.cells.size()
                         + " ms=" + ((System.nanoTime() - start) / 1_000_000L)

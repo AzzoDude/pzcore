@@ -15,7 +15,9 @@ use crate::scope::path_scope;
 
 const MAP_WORKERS: usize = 8;
 const MEDIA_WORKERS: usize = 8;
-const MEDIA_BUDGET_BYTES: u64 = 256 * 1024 * 1024;
+// anims_X (508 MB) and models_X (304 MB) dominate the first-load asset
+// barrier, so the media budget must cover them plus the usual media.
+const MEDIA_BUDGET_BYTES: u64 = 1280 * 1024 * 1024;
 const SAVE_BUDGET_BYTES: u64 = 512 * 1024 * 1024;
 const MEDIA_MAX_FILE_BYTES: u64 = 4 * 1024 * 1024;
 const SAVE_MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
@@ -303,6 +305,10 @@ fn prefetch_media(
     let mut roots = Vec::new();
     roots.push(game_dir.join("media").join("AnimSets"));
     roots.push(game_dir.join("media").join("actiongroups"));
+    // The loading-thread asset barrier waits on ModelManager animations and
+    // the file-system queue; these two trees are ~812 MB of .x/.fbx files.
+    roots.push(game_dir.join("media").join("anims_X"));
+    roots.push(game_dir.join("media").join("models_X"));
     roots.push(home_dir.join("Zomboid").join("mods"));
     roots.push(game_dir.join("mods"));
     roots.push(game_dir.join("media").join("scripts"));
@@ -524,6 +530,7 @@ fn warm_extension(path: &Path) -> bool {
     matches!(
         extension.to_string_lossy().to_ascii_lowercase().as_str(),
         "lua" | "txt" | "tiles" | "info" | "json" | "xml" | "csv" | "properties" | "ini" | "md"
+            | "x" | "fbx"
     )
 }
 

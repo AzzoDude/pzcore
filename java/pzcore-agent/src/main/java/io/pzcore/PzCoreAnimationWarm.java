@@ -80,6 +80,10 @@ public final class PzCoreAnimationWarm {
             );
         } catch (Throwable t) {
             PzCoreLog.warn("action warm failed: " + t);
+        } finally {
+            // The game reloads action groups on some exit paths; allow the
+            // next load to warm again if they were reset.
+            actionStarted = false;
         }
     }
 
@@ -116,6 +120,10 @@ public final class PzCoreAnimationWarm {
             );
         } catch (Throwable t) {
             PzCoreLog.warn("animation warm failed: " + t);
+        } finally {
+            // IngameState.exit calls AnimationSet.Reset(), so a return to the
+            // menu must warm again or the next load re-parses the set.
+            started = false;
         }
     }
 }
