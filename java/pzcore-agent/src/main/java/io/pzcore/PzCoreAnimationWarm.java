@@ -31,17 +31,19 @@ public final class PzCoreAnimationWarm {
     }
 
     /**
-     * Loads the player action group after the early load phases are done.
+     * Loads the player action group during the load, after mods and tile
+     * definitions are in place.
      *
      * The first IsoPlayer spends ~3.4 s in ActionGroup.getActionGroup("player"),
      * which parses the actiongroups/player tree. Doing that at the menu was too
-     * early and produced a broken action state machine. OnLoadedMapZones is the
-     * first point where the early world/Lua setup is finished, and the main
-     * thread still has item/collision/streamer work to do, so the parse runs in
-     * that window. ActionGroup.getActionGroup is synchronized, so a player
-     * created before it finishes simply waits instead of parsing twice.
+     * early and produced a broken action state machine. Tile definitions are
+     * early enough to overlap the meta-grid wait and the map-zones Lua event,
+     * but late enough that the file system and mods are mounted.
+     *
+     * ActionGroup.getActionGroup is synchronized, so a player created before
+     * this finishes simply waits instead of parsing twice.
      */
-    public static synchronized void warmActionGroupAfterZones() {
+    public static synchronized void warmActionGroupDuringLoad() {
         if (actionStarted
             || "off".equals(System.getProperty("pzcore.actionwarm"))) {
             return;

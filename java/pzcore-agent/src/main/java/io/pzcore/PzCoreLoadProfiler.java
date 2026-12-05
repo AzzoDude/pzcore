@@ -99,10 +99,11 @@ public final class PzCoreLoadProfiler {
             phaseStart = now;
         }
 
-        // Early world/Lua setup is complete here; start the action-group parse
-        // in the window before the player is constructed.
-        if ("mapZonesDone".equals(phase)) {
-            PzCoreAnimationWarm.warmActionGroupAfterZones();
+        // Mods and tile definitions are ready here, and the main thread still
+        // has the meta-grid wait, map-zones Lua and streaming to do. Start the
+        // action-group parse in that window so the player does not pay it.
+        if ("tileModDefs".equals(phase)) {
+            PzCoreAnimationWarm.warmActionGroupDuringLoad();
         }
     }
 

@@ -37,6 +37,18 @@ public final class PzCoreTileJit {
             + "{ match: \"zombie/characters/action/ActionGroup.load\","
             + " c1: { inline: \"-*.*\" }, c2: { inline: \"-*.*\" } },"
             + "{ match: \"zombie/characters/action/ActionState.load\","
+            + " c1: { inline: \"-*.*\" }, c2: { inline: \"-*.*\" } },"
+            + "{ match: \"zombie/iso/IsoWorld.init\","
+            + " c1: { inline: \"-*.*\" }, c2: { inline: \"-*.*\" } },"
+            + "{ match: \"zombie/iso/IsoMetaGrid.CreateStep1\","
+            + " c1: { inline: \"-*.*\" }, c2: { inline: \"-*.*\" } },"
+            + "{ match: \"zombie/iso/IsoMetaGrid.CreateStep2\","
+            + " c1: { inline: \"-*.*\" }, c2: { inline: \"-*.*\" } },"
+            + "{ match: \"zombie/iso/IsoMetaGrid.loadCells\","
+            + " c1: { inline: \"-*.*\" }, c2: { inline: \"-*.*\" } },"
+            + "{ match: \"zombie/Lua/Event.trigger\","
+            + " c1: { inline: \"-*.*\" }, c2: { inline: \"-*.*\" } },"
+            + "{ match: \"zombie/Lua/LuaEventManager.triggerEvent\","
             + " c1: { inline: \"-*.*\" }, c2: { inline: \"-*.*\" } }]";
 
     private PzCoreTileJit() {}
