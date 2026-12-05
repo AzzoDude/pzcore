@@ -5,10 +5,10 @@
     resulting bytecode without launching the game.
 
 .DESCRIPTION
-    Builds a tiny Java checker against pzcore-agent.jar, reads each target class
-    from the game jar, runs the classfile-based patch pipeline, defines all
-    patched classes in one child loader (which keeps their hierarchy
-    consistent), and reports OK/FAIL per target.
+    Builds a tiny Java checker against pzcore-agent.jar. It reads each target
+    class from the game jar, runs the classfile patch pipeline, then defines the
+    whole game hierarchy in one child loader (patched classes override the
+    originals) so superclass/subclass checks stay consistent.
 
 .PARAMETER GameJar
     Path to projectzomboid.jar.
@@ -51,23 +51,46 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
 public final class PatchVerify {
-    /** Serves every patched class from the same loader so hierarchies match. */
-    static final class DefLoader extends ClassLoader {
+    /**
+     * Defines the entire game hierarchy in this loader. Patched classes come
+     * from the map; all other game classes are read from the game jar, so a
+     * patched superclass and its unpatched subclass still share one hierarchy.
+     * java.* and io.pzcore.* stay with the parent (JDK / agent classes).
+     */
+    static final class DefLoader extends ClassLoader implements AutoCloseable {
+        private final Path game;
         private final Map<String, byte[]> patched;
+        private final ZipFile zip;
 
-        DefLoader(ClassLoader parent, Map<String, byte[]> patched) {
+        DefLoader(Path game, ClassLoader parent, Map<String, byte[]> patched)
+            throws Exception
+        {
             super(parent);
+            this.game = game;
             this.patched = patched;
+            this.zip = new ZipFile(game.toFile());
         }
 
         @Override
         protected Class<?> loadClass(String name, boolean resolve)
             throws ClassNotFoundException
         {
+            if (name.startsWith("java.")
+                || name.startsWith("jdk.")
+                || name.startsWith("sun.")
+                || name.startsWith("com.sun.")
+                || name.startsWith("io.pzcore.")) {
+                return super.loadClass(name, resolve);
+            }
+
             synchronized (getClassLoadingLock(name)) {
                 Class<?> type = findLoadedClass(name);
                 if (type == null) {
-                    byte[] bytes = patched.get(name.replace('.', '/'));
+                    String internal = name.replace('.', '/');
+                    byte[] bytes = patched.get(internal);
+                    if (bytes == null) {
+                        bytes = read(internal);
+                    }
                     type = bytes != null
                         ? defineClass(name, bytes, 0, bytes.length)
                         : super.loadClass(name, false);
@@ -78,15 +101,31 @@ public final class PatchVerify {
                 return type;
             }
         }
+
+        private byte[] read(String internal) {
+            try {
+                ZipEntry entry = zip.getEntry(internal + ".class");
+                return entry == null
+                    ? null
+                    : zip.getInputStream(entry).readAllBytes();
+            } catch (Throwable ignored) {
+                return null;
+            }
+        }
+
+        @Override
+        public void close() throws Exception {
+            zip.close();
+        }
     }
 
     public static void main(String[] args) throws Exception {
         Path game = Path.of(args[0]);
-        URLClassLoader parent = new URLClassLoader(
+        URLClassLoader resolverLoader = new URLClassLoader(
             new URL[]{game.toUri().toURL()}, ClassLoader.getPlatformClassLoader()
         );
         PatchRegistry registry = PatchFactory.create(
-            PzCorePatches.modules(), parent
+            PzCorePatches.modules(), resolverLoader
         );
 
         Map<String, byte[]> patched = new LinkedHashMap<>();
@@ -102,32 +141,37 @@ public final class PatchVerify {
             }
         }
 
-        DefLoader loader = new DefLoader(parent, patched);
         int ok = 0;
         int fail = 0;
-        for (Map.Entry<String, byte[]> entry : patched.entrySet()) {
-            String target = entry.getKey();
-            try {
-                Class<?> type = Class.forName(
-                    target.replace('/', '.'), false, loader
-                );
-                type.getDeclaredMethods();
-                type.getDeclaredConstructors();
-                type.getDeclaredFields();
-                System.out.println(
-                    "OK   " + target + " (" + entry.getValue().length + " bytes)"
-                );
-                ok++;
-            } catch (Throwable t) {
-                System.out.println("FAIL " + target + ": " + t);
-                Throwable cause = t;
-                while (cause.getCause() != null && cause.getCause() != cause) {
-                    cause = cause.getCause();
+        try (DefLoader loader = new DefLoader(
+            game, ClassLoader.getSystemClassLoader(), patched
+        )) {
+            for (Map.Entry<String, byte[]> entry : patched.entrySet()) {
+                String target = entry.getKey();
+                try {
+                    Class<?> type = Class.forName(
+                        target.replace('/', '.'), false, loader
+                    );
+                    type.getDeclaredMethods();
+                    type.getDeclaredConstructors();
+                    type.getDeclaredFields();
+                    System.out.println(
+                        "OK   " + target + " (" + entry.getValue().length
+                            + " bytes)"
+                    );
+                    ok++;
+                } catch (Throwable t) {
+                    System.out.println("FAIL " + target + ": " + t);
+                    Throwable cause = t;
+                    while (cause.getCause() != null
+                        && cause.getCause() != cause) {
+                        cause = cause.getCause();
+                    }
+                    if (cause != t) {
+                        System.out.println("  cause: " + cause);
+                    }
+                    fail++;
                 }
-                if (cause != t) {
-                    System.out.println("  cause: " + cause);
-                }
-                fail++;
             }
         }
         System.out.println(
