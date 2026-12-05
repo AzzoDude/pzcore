@@ -1,5 +1,6 @@
 package io.pzcore;
 
+import io.pzcore.cache.CacheStore;
 import io.pzcore.ffi.PzCoreFFI;
 import java.lang.instrument.Instrumentation;
 import java.util.ArrayList;
@@ -21,6 +22,7 @@ public final class PzCoreAgent {
             return;
         }
 
+        CacheStore.migrateLegacy();
         try {
             int abi = PzCoreFFI.abiVersion();
             PzCoreLog.info("native ABI = " + abi);
@@ -75,7 +77,9 @@ public final class PzCoreAgent {
                     && !"zombie.core.textures.TextureIDAssetManager".equals(name)
                     && !"zombie.fileSystem.FileSystemImpl".equals(name)
                     && !"zombie.ZomboidFileSystem".equals(name)
-                    && !"zombie.Lua.LuaManager".equals(name)) {
+                    && !"zombie.Lua.LuaManager".equals(name)
+                    && !"zombie.core.skinnedmodel.model.Model".equals(name)
+                    && !"zombie.characters.IsoPlayer".equals(name)) {
                     continue;
                 }
                 try {

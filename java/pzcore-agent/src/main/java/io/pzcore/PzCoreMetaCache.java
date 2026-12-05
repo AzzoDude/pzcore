@@ -1,5 +1,11 @@
 package io.pzcore;
 
+import io.pzcore.cache.CacheStore;
+import static io.pzcore.meta.MetaReflect.*;
+import static io.pzcore.MetaCacheIO.*;
+import static io.pzcore.MetaCacheStorage.*;
+import static io.pzcore.MetaCollector.*;
+import static io.pzcore.MetaSignature.*;
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.DataInputStream;
@@ -12,6 +18,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -42,16 +49,13 @@ import java.util.concurrent.Future;
  * grid is reset and the stock loader runs.
  */
 public final class PzCoreMetaCache {
-    private static final int MAGIC = 0x505A4D47; // PZMG
-    private static final int VERSION = 1;
+    public static final int MAGIC = 0x505A4D47; // PZMG
+    public static final int VERSION = 2;
     private static final int MAX_STRING = 8192;
 
     private static final boolean ENABLED =
         !Boolean.getBoolean("pzcore.metacache.disabled");
 
-    private static final Path CACHE_DIR = Path.of(
-        System.getProperty("user.home"), "Zomboid", "PzCore"
-    );
 
     private static final String GRID = "zombie.iso.IsoMetaGrid";
     private static final String CELL = "zombie.iso.IsoMetaCell";
@@ -63,12 +67,12 @@ public final class PzCoreMetaCache {
     private static final String ISOLOT = "zombie.iso.IsoLot";
     private static final String WORLDGEN = "zombie.iso.worldgen.WorldGenParams";
 
-    private static final Map<String, Field> FIELDS = new ConcurrentHashMap<>();
-    private static final Map<String, Method> METHODS = new ConcurrentHashMap<>();
 
     private static volatile boolean loaded;
     private static volatile Object loadedGrid;
     private static volatile boolean saving;
+    private static volatile Prepared prepared;
+    private static volatile boolean preloadStarted;
 
     private PzCoreMetaCache() {}
 
@@ -104,9 +108,80 @@ public final class PzCoreMetaCache {
         }
     }
 
+    /**
+     * Builds the newest meta-grid graph on a background thread at the main
+     * menu. The load then only links cells and runs the stock tail, instead of
+     * deserialising 90k rooms and all their rects on the loading thread.
+     */
+    public static synchronized void preloadAsync() {
+        if (!ENABLED || preloadStarted) {
+            return;
+        }
+        preloadStarted = true;
+
+        Thread thread = new Thread(PzCoreMetaCache::preload, "pzcore-meta-preload");
+        thread.setDaemon(true);
+        thread.setPriority(Math.max(Thread.MIN_PRIORITY, Thread.NORM_PRIORITY - 1));
+        thread.start();
+    }
+
+    private static void preload() {
+        Path cache = null;
+        try {
+            cache = newestCache();
+            if (cache == null) {
+                return;
+            }
+
+            long start = System.nanoTime();
+            long size = Files.size(cache);
+            long mtime = Files.getLastModifiedTime(cache).toMillis();
+
+            try (DataInputStream in = new DataInputStream(
+                new BufferedInputStream(Files.newInputStream(cache), 1 << 20)
+            )) {
+                if (in.readInt() != MAGIC || in.readInt() != VERSION) {
+                    return;
+                }
+                long signature = in.readLong();
+                int width = in.readInt();
+                int height = in.readInt();
+                int minX = in.readInt();
+                int minY = in.readInt();
+                int maxX = in.readInt();
+                int maxY = in.readInt();
+                String savePath = readNullableString(in);
+
+                RoomD[] rooms = readRooms(in);
+                BuildingD[] buildings = readBuildings(in);
+                CellD[] cells = readCells(in);
+                int[] expected = readIntArray(in);
+                Built built = buildObjects(rooms, buildings);
+
+                prepared = new Prepared(
+                    cache, size, mtime, signature,
+                    width, height, minX, minY, maxX, maxY, savePath,
+                    rooms, buildings, cells, expected, built
+                );
+                PzCoreLog.info(
+                    "meta cache preload ready rooms=" + rooms.length
+                        + " cells=" + cells.length
+                        + " ms=" + ((System.nanoTime() - start) / 1_000_000L)
+                );
+            }
+        } catch (Throwable t) {
+            preloadStarted = false;
+            PzCoreLog.warn("meta cache preload failed: " + t);
+        }
+    }
+
+    /** Drops caches whose save no longer exists, then keeps the newest N. */
+
+
     /** Called from CreateStep1 just before the loader threads start. */
     public static synchronized boolean tryLoad(Object grid) {
         loaded = false;
+        loadedGrid = null;
         if (!ENABLED) {
             return false;
         }
@@ -136,21 +211,9 @@ public final class PzCoreMetaCache {
                 int height = in.readInt();
                 int minX = in.readInt();
                 int minY = in.readInt();
-                in.readInt(); // maxX
-                in.readInt(); // maxY
-
-                // Read and validate the whole file before touching the live
-                // grid, so a truncated file can fall back cleanly.
-                long readStart = System.nanoTime();
-                RoomD[] rooms = readRooms(in);
-                BuildingD[] buildings = readBuildings(in);
-                CellD[] cells = readCells(in);
-                int[] expectedBuildings = readIntArray(in);
-                long readMs = (System.nanoTime() - readStart) / 1_000_000L;
-
-                if (cells.length == 0) {
-                    return false;
-                }
+                int maxX = in.readInt();
+                int maxY = in.readInt();
+                readNullableString(in); // save path (cleanup metadata)
 
                 if (width != intField(grid, "width")
                     || height != intField(grid, "height")
@@ -159,9 +222,54 @@ public final class PzCoreMetaCache {
                     return false;
                 }
 
+                // If the menu already built this graph, only link the cells.
+                Prepared p = prepared;
+                boolean usePrepared = p != null
+                    && p.path.toString().equalsIgnoreCase(cache.toString())
+                    && p.size == Files.size(cache)
+                    && p.mtime == Files.getLastModifiedTime(cache).toMillis()
+                    && p.signature == signature
+                    && p.width == width && p.height == height
+                    && p.minX == minX && p.minY == minY;
+
+                RoomD[] rooms;
+                BuildingD[] buildings;
+                CellD[] cells;
+                int[] expectedBuildings;
+                Built built;
+                long readMs = 0L;
+                long buildMs = 0L;
+
+                if (usePrepared) {
+                    rooms = p.rooms;
+                    buildings = p.buildings;
+                    cells = p.cells;
+                    expectedBuildings = p.expected;
+                    built = p.built;
+                    prepared = null;
+                } else {
+                    if (p != null) {
+                        prepared = null;
+                    }
+                    long readStart = System.nanoTime();
+                    rooms = readRooms(in);
+                    buildings = readBuildings(in);
+                    cells = readCells(in);
+                    expectedBuildings = readIntArray(in);
+                    readMs = (System.nanoTime() - readStart) / 1_000_000L;
+
+                    long buildStart = System.nanoTime();
+                    built = buildObjects(rooms, buildings);
+                    buildMs = (System.nanoTime() - buildStart) / 1_000_000L;
+                }
+
+                if (cells.length == 0) {
+                    return false;
+                }
+
                 long[] timings = new long[2];
                 try {
-                    apply(grid, rooms, buildings, cells, timings);
+                    applyCells(grid, cells, built, timings);
                     if (!validate(grid, rooms, buildings, cells, expectedBuildings.length)) {
                         reset(grid);
                         return false;
@@ -173,14 +281,20 @@ public final class PzCoreMetaCache {
 
                 loaded = true;
                 loadedGrid = grid;
+                // Allow the next main-menu visit to prebuild again.
+                preloadStarted = false;
                 PzCoreLog.info(
                     "meta cache hit cells=" + cells.length
                         + " rooms=" + rooms.length
                         + " buildings=" + buildings.length
+                        + " prebuilt=" + usePrepared
                         + " sigMs=" + signatureMs
                         + " readMs=" + readMs
-                        + " buildMs=" + timings[0]
+                        + " buildMs=" + buildMs
+                        + " cellMs=" + timings[0]
                         + " tailMs=" + timings[1]
+                        + " heapMb=" + ((Runtime.getRuntime().totalMemory()
+                            - Runtime.getRuntime().freeMemory()) / (1024 * 1024))
                         + " ms=" + ((System.nanoTime() - start) / 1_000_000L)
                 );
                 return true;
@@ -228,6 +342,7 @@ public final class PzCoreMetaCache {
                     out.writeInt(data.minY);
                     out.writeInt(data.maxX);
                     out.writeInt(data.maxY);
+                    writeNullableString(out, data.savePath);
                     writeRooms(out, data.rooms);
                     writeBuildings(out, data.buildings);
                     writeCells(out, data.cells);
@@ -250,6 +365,7 @@ public final class PzCoreMetaCache {
                         + " cells=" + data.cells.size()
                         + " ms=" + ((System.nanoTime() - start) / 1_000_000L)
                 );
+                pruneCaches();
             } catch (Throwable t) {
                 PzCoreLog.warn("meta cache save failed: " + t);
             } finally {
@@ -264,453 +380,8 @@ public final class PzCoreMetaCache {
     // Read / write
     // ------------------------------------------------------------------
 
-    private static RoomD[] readRooms(DataInputStream in) throws Exception {
-        int count = in.readInt();
-        if (count < 0 || count > 2_000_000) {
-            throw new IllegalStateException("bad room count " + count);
-        }
-        RoomD[] rooms = new RoomD[count];
-        for (int i = 0; i < count; i++) {
-            RoomD room = new RoomD();
-            room.id = in.readLong();
-            room.metaId = in.readLong();
-            room.name = readNullableString(in);
-            room.level = in.readInt();
-            room.x = in.readInt();
-            room.y = in.readInt();
-            room.x2 = in.readInt();
-            room.y2 = in.readInt();
-            room.area = in.readInt();
-            room.lightsActive = in.readBoolean();
-            room.explored = in.readBoolean();
-            room.doneSpawn = in.readBoolean();
-            room.roofFixed = in.readBoolean();
-            room.userDefined = in.readBoolean();
-            room.spawnCount = in.readInt();
-            room.indoorZombies = in.readInt();
-            room.building = in.readInt();
-            int rects = in.readInt();
-            if (rects < 0 || rects > 1_000_000) {
-                throw new IllegalStateException("bad rect count " + rects);
-            }
-            room.rects = new int[rects * 4];
-            for (int r = 0; r < room.rects.length; r++) {
-                room.rects[r] = in.readInt();
-            }
-            int objects = in.readInt();
-            if (objects < 0 || objects > 1_000_000) {
-                throw new IllegalStateException("bad object count " + objects);
-            }
-            room.objects = new int[objects * 4];
-            for (int o = 0; o < objects; o++) {
-                room.objects[o * 4] = in.readInt();
-                room.objects[o * 4 + 1] = in.readInt();
-                room.objects[o * 4 + 2] = in.readInt();
-                room.objects[o * 4 + 3] = in.readBoolean() ? 1 : 0;
-            }
-            rooms[i] = room;
-        }
-        return rooms;
-    }
-
-    private static BuildingD[] readBuildings(DataInputStream in) throws Exception {
-        int count = in.readInt();
-        if (count < 0 || count > 2_000_000) {
-            throw new IllegalStateException("bad building count " + count);
-        }
-        BuildingD[] buildings = new BuildingD[count];
-        for (int i = 0; i < count; i++) {
-            BuildingD building = new BuildingD();
-            building.id = in.readLong();
-            building.metaId = in.readLong();
-            building.x = in.readInt();
-            building.y = in.readInt();
-            building.x2 = in.readInt();
-            building.y2 = in.readInt();
-            building.minLevel = in.readInt();
-            building.maxLevel = in.readInt();
-            building.seen = in.readBoolean();
-            building.hasBeenVisited = in.readBoolean();
-            building.alarmed = in.readBoolean();
-            building.userDefined = in.readBoolean();
-            building.stash = readNullableString(in);
-            building.lootRespawnHour = in.readInt();
-            building.alarmDecay = in.readInt();
-            building.food = in.readInt();
-            building.keyId = in.readInt();
-            building.keySpawned = in.readInt();
-            building.collapseX = in.readInt();
-            building.collapseY = in.readInt();
-            building.collapseX2 = in.readInt();
-            building.collapseY2 = in.readInt();
-            building.rooms = readIntArray(in);
-            building.emptyOutside = readIntArray(in);
-            buildings[i] = building;
-        }
-        return buildings;
-    }
-
-    private static CellD[] readCells(DataInputStream in) throws Exception {
-        int count = in.readInt();
-        if (count < 0 || count > 2_000_000) {
-            throw new IllegalStateException("bad cell count " + count);
-        }
-        CellD[] cells = new CellD[count];
-        for (int i = 0; i < count; i++) {
-            CellD cell = new CellD();
-            cell.wx = in.readInt();
-            cell.wy = in.readInt();
-            cell.info = readInfo(in);
-            cell.rooms = readIntArray(in);
-            cell.buildings = readIntArray(in);
-            cells[i] = cell;
-        }
-        return cells;
-    }
-
-    private static InfoD readInfo(DataInputStream in) throws Exception {
-        InfoD info = new InfoD();
-        info.width = in.readInt();
-        info.height = in.readInt();
-        info.minLevel = in.readInt();
-        info.maxLevel = in.readInt();
-        info.version = in.readInt();
-        info.fixed2x = in.readBoolean();
-        int tiles = in.readInt();
-        if (tiles < 0 || tiles > 1_000_000) {
-            throw new IllegalStateException("bad tile count " + tiles);
-        }
-        info.tiles = new ArrayList<>(tiles);
-        for (int i = 0; i < tiles; i++) {
-            info.tiles.add(in.readUTF());
-        }
-        info.intensity = new byte[1024];
-        in.readFully(info.intensity);
-        info.fileName = readNullableString(in);
-        info.absoluteFilePath = readNullableString(in);
-        info.adjacent = new boolean[8];
-        for (int i = 0; i < 8; i++) {
-            info.adjacent[i] = in.readBoolean();
-        }
-        return info;
-    }
-
-    private static void writeRooms(DataOutputStream out, List<RoomD> rooms) throws Exception {
-        out.writeInt(rooms.size());
-        for (RoomD room : rooms) {
-            out.writeLong(room.id);
-            out.writeLong(room.metaId);
-            writeNullableString(out, room.name);
-            out.writeInt(room.level);
-            out.writeInt(room.x);
-            out.writeInt(room.y);
-            out.writeInt(room.x2);
-            out.writeInt(room.y2);
-            out.writeInt(room.area);
-            out.writeBoolean(room.lightsActive);
-            out.writeBoolean(room.explored);
-            out.writeBoolean(room.doneSpawn);
-            out.writeBoolean(room.roofFixed);
-            out.writeBoolean(room.userDefined);
-            out.writeInt(room.spawnCount);
-            out.writeInt(room.indoorZombies);
-            out.writeInt(room.building);
-            int rects = room.rects.length / 4;
-            out.writeInt(rects);
-            for (int value : room.rects) {
-                out.writeInt(value);
-            }
-            int objects = room.objects.length / 4;
-            out.writeInt(objects);
-            for (int o = 0; o < objects; o++) {
-                out.writeInt(room.objects[o * 4]);
-                out.writeInt(room.objects[o * 4 + 1]);
-                out.writeInt(room.objects[o * 4 + 2]);
-                out.writeBoolean(room.objects[o * 4 + 3] != 0);
-            }
-        }
-    }
-
-    private static void writeBuildings(DataOutputStream out, List<BuildingD> buildings) throws Exception {
-        out.writeInt(buildings.size());
-        for (BuildingD building : buildings) {
-            out.writeLong(building.id);
-            out.writeLong(building.metaId);
-            out.writeInt(building.x);
-            out.writeInt(building.y);
-            out.writeInt(building.x2);
-            out.writeInt(building.y2);
-            out.writeInt(building.minLevel);
-            out.writeInt(building.maxLevel);
-            out.writeBoolean(building.seen);
-            out.writeBoolean(building.hasBeenVisited);
-            out.writeBoolean(building.alarmed);
-            out.writeBoolean(building.userDefined);
-            writeNullableString(out, building.stash);
-            out.writeInt(building.lootRespawnHour);
-            out.writeInt(building.alarmDecay);
-            out.writeInt(building.food);
-            out.writeInt(building.keyId);
-            out.writeInt(building.keySpawned);
-            out.writeInt(building.collapseX);
-            out.writeInt(building.collapseY);
-            out.writeInt(building.collapseX2);
-            out.writeInt(building.collapseY2);
-            writeIntArray(out, building.rooms);
-            writeIntArray(out, building.emptyOutside);
-        }
-    }
-
-    private static void writeCells(DataOutputStream out, List<CellD> cells) throws Exception {
-        out.writeInt(cells.size());
-        for (CellD cell : cells) {
-            out.writeInt(cell.wx);
-            out.writeInt(cell.wy);
-            writeInfo(out, cell.info);
-            writeIntArray(out, cell.rooms);
-            writeIntArray(out, cell.buildings);
-        }
-    }
-
-    private static void writeInfo(DataOutputStream out, InfoD info) throws Exception {
-        out.writeInt(info.width);
-        out.writeInt(info.height);
-        out.writeInt(info.minLevel);
-        out.writeInt(info.maxLevel);
-        out.writeInt(info.version);
-        out.writeBoolean(info.fixed2x);
-        out.writeInt(info.tiles.size());
-        for (String tile : info.tiles) {
-            out.writeUTF(tile);
-        }
-        out.write(info.intensity);
-        writeNullableString(out, info.fileName);
-        writeNullableString(out, info.absoluteFilePath);
-        for (boolean adjacent : info.adjacent) {
-            out.writeBoolean(adjacent);
-        }
-    }
-
-    private static int[] readIntArray(DataInputStream in) throws Exception {
-        int count = in.readInt();
-        if (count < 0 || count > 4_000_000) {
-            throw new IllegalStateException("bad array count " + count);
-        }
-        int[] values = new int[count];
-        for (int i = 0; i < count; i++) {
-            values[i] = in.readInt();
-        }
-        return values;
-    }
-
-    private static void writeIntArray(DataOutputStream out, int[] values) throws Exception {
-        out.writeInt(values.length);
-        for (int value : values) {
-            out.writeInt(value);
-        }
-    }
-
-    private static String readNullableString(DataInputStream in) throws Exception {
-        return in.readBoolean() ? in.readUTF() : null;
-    }
-
-    private static void writeNullableString(DataOutputStream out, String value) throws Exception {
-        out.writeBoolean(value != null);
-        if (value != null) {
-            out.writeUTF(value.length() > MAX_STRING ? value.substring(0, MAX_STRING) : value);
-        }
-    }
-
-    // ------------------------------------------------------------------
-    // Collect from the live grid
-    // ------------------------------------------------------------------
-
-    private static GridD collect(Object grid) throws Exception {
-        GridD data = new GridD();
-        data.width = intField(grid, "width");
-        data.height = intField(grid, "height");
-        data.minX = intField(grid, "minX");
-        data.minY = intField(grid, "minY");
-        data.maxX = intField(grid, "maxX");
-        data.maxY = intField(grid, "maxY");
-
-        IdentityHashMap<Object, Integer> roomIndex = new IdentityHashMap<>();
-        IdentityHashMap<Object, Integer> buildingIndex = new IdentityHashMap<>();
-        List<Object> roomObjects = new ArrayList<>();
-        List<Object> buildingObjects = new ArrayList<>();
-
-        List<Object> cells = new ArrayList<>();
-        for (int x = 0; x < data.width; x++) {
-            for (int y = 0; y < data.height; y++) {
-                Object cell = call(grid, "getCell", x, y);
-                if (cell == null || get(cell, "info") == null) {
-                    continue;
-                }
-                cells.add(cell);
-                addIndexed(get(cell, "roomList"), roomIndex, roomObjects);
-                addIndexed(get(cell, "buildings"), buildingIndex, buildingObjects);
-            }
-        }
-        addIndexed(get(grid, "buildings"), buildingIndex, buildingObjects);
-
-        data.rooms = new ArrayList<>(roomObjects.size());
-        for (Object room : roomObjects) {
-            RoomD dto = new RoomD();
-            dto.id = longField(room, "id");
-            dto.metaId = longField(room, "metaId");
-            dto.name = (String) get(room, "name");
-            dto.level = intField(room, "level");
-            dto.x = intField(room, "x");
-            dto.y = intField(room, "y");
-            dto.x2 = intField(room, "x2");
-            dto.y2 = intField(room, "y2");
-            dto.area = intField(room, "area");
-            dto.lightsActive = boolField(room, "lightsActive");
-            dto.explored = boolField(room, "explored");
-            dto.doneSpawn = boolField(room, "doneSpawn");
-            dto.roofFixed = boolField(room, "roofFixed");
-            dto.userDefined = boolField(room, "userDefined");
-            dto.spawnCount = intField(room, "spawnCount");
-            dto.indoorZombies = intField(room, "indoorZombies");
-            Object building = get(room, "building");
-            if (building != null && !buildingIndex.containsKey(building)) {
-                buildingIndex.put(building, buildingObjects.size());
-                buildingObjects.add(building);
-            }
-            dto.building = building == null ? -1 : buildingIndex.getOrDefault(building, -1);
-
-            List<?> rects = (List<?>) get(room, "rects");
-            dto.rects = new int[rects.size() * 4];
-            for (int i = 0; i < rects.size(); i++) {
-                Object rect = rects.get(i);
-                dto.rects[i * 4] = intField(rect, "x");
-                dto.rects[i * 4 + 1] = intField(rect, "y");
-                dto.rects[i * 4 + 2] = intField(rect, "w");
-                dto.rects[i * 4 + 3] = intField(rect, "h");
-            }
-
-            List<?> objects = (List<?>) get(room, "objects");
-            dto.objects = new int[objects.size() * 4];
-            for (int i = 0; i < objects.size(); i++) {
-                Object obj = objects.get(i);
-                dto.objects[i * 4] = intField(obj, "type");
-                dto.objects[i * 4 + 1] = intField(obj, "x");
-                dto.objects[i * 4 + 2] = intField(obj, "y");
-                dto.objects[i * 4 + 3] = boolField(obj, "used") ? 1 : 0;
-            }
-            data.rooms.add(dto);
-        }
-
-        data.buildings = new ArrayList<>(buildingObjects.size());
-        for (Object building : buildingObjects) {
-            BuildingD dto = new BuildingD();
-            dto.id = longField(building, "id");
-            dto.metaId = longField(building, "metaId");
-            dto.x = intField(building, "x");
-            dto.y = intField(building, "y");
-            dto.x2 = intField(building, "x2");
-            dto.y2 = intField(building, "y2");
-            dto.minLevel = intField(building, "minLevel");
-            dto.maxLevel = intField(building, "maxLevel");
-            dto.seen = boolField(building, "seen");
-            dto.hasBeenVisited = boolField(building, "hasBeenVisited");
-            dto.alarmed = boolField(building, "alarmed");
-            dto.userDefined = boolField(building, "userDefined");
-            dto.stash = (String) get(building, "stash");
-            dto.lootRespawnHour = intField(building, "lootRespawnHour");
-            dto.alarmDecay = intField(building, "alarmDecay");
-            dto.food = intField(building, "food");
-            dto.keyId = intField(building, "keyId");
-            dto.keySpawned = intField(building, "keySpawned");
-            dto.collapseX = intField(building, "collapseRectX");
-            dto.collapseY = intField(building, "collapseRectY");
-            dto.collapseX2 = intField(building, "collapseRectX2");
-            dto.collapseY2 = intField(building, "collapseRectY2");
-            dto.rooms = indexList(get(building, "rooms"), roomIndex);
-            dto.emptyOutside = indexList(get(building, "emptyoutside"), roomIndex);
-            data.buildings.add(dto);
-        }
-
-        data.cells = new ArrayList<>(cells.size());
-        for (Object cell : cells) {
-            CellD dto = new CellD();
-            dto.wx = intField(cell, "wx");
-            dto.wy = intField(cell, "wy");
-            dto.info = collectInfo(get(cell, "info"));
-            dto.rooms = indexList(get(cell, "roomList"), roomIndex);
-            dto.buildings = indexList(get(cell, "buildings"), buildingIndex);
-            data.cells.add(dto);
-        }
-
-        data.gridBuildings = indexList(get(grid, "buildings"), buildingIndex);
-        return data;
-    }
-
-    private static InfoD collectInfo(Object info) throws Exception {
-        InfoD dto = new InfoD();
-        dto.width = intField(info, "width");
-        dto.height = intField(info, "height");
-        dto.minLevel = intField(info, "minLevel");
-        dto.maxLevel = intField(info, "maxLevel");
-        dto.version = intField(info, "version");
-        dto.fixed2x = boolField(info, "fixed2x");
-        List<?> tiles = (List<?>) get(info, "tilesUsed");
-        dto.tiles = new ArrayList<>(tiles.size());
-        for (Object tile : tiles) {
-            dto.tiles.add(String.valueOf(tile));
-        }
-        byte[] intensity = (byte[]) call(info, "getZombieIntensity");
-        dto.intensity = intensity == null ? new byte[1024] : intensity.clone();
-        dto.fileName = (String) get(info, "fileName");
-        dto.absoluteFilePath = (String) get(info, "absoluteFilePath");
-        Object adjacent = get(info, "adjacentCells");
-        dto.adjacent = ((boolean[]) adjacent).clone();
-        return dto;
-    }
-
-    private static void addIndexed(Object collection, IdentityHashMap<Object, Integer> index, List<Object> values) {
-        if (!(collection instanceof Iterable<?> iterable)) {
-            return;
-        }
-        for (Object value : iterable) {
-            if (value != null && !index.containsKey(value)) {
-                index.put(value, values.size());
-                values.add(value);
-            }
-        }
-    }
-
-    private static int[] indexList(Object collection, IdentityHashMap<Object, Integer> index) {
-        if (!(collection instanceof Iterable<?> iterable)) {
-            return new int[0];
-        }
-        List<Integer> values = new ArrayList<>();
-        for (Object value : iterable) {
-            Integer i = index.get(value);
-            if (i != null) {
-                values.add(i);
-            }
-        }
-        int[] result = new int[values.size()];
-        for (int i = 0; i < values.size(); i++) {
-            result[i] = values.get(i);
-        }
-        return result;
-    }
-
-    // ------------------------------------------------------------------
-    // Apply to the live grid
-    // ------------------------------------------------------------------
-
-    @SuppressWarnings("unchecked")
-    private static void apply(
-        Object grid,
-        RoomD[] rooms,
-        BuildingD[] buildings,
-        CellD[] cells,
-        long[] timings
-    ) throws Exception {
-        long applyStart = System.nanoTime();
+    private static Built buildObjects(RoomD[] rooms, BuildingD[] buildings)
+        throws Exception {
         Class<?> roomClass = Class.forName(ROOM);
         Class<?> buildingClass = Class.forName(BUILDING);
         Class<?> rectClass = Class.forName(RECT);
@@ -806,13 +477,30 @@ public final class PzCoreMetaCache {
             buildingObjects[i] = building;
         });
 
+        return new Built(roomObjects, buildingObjects, cellClass, buildingClass);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void applyCells(
+        Object grid,
+        CellD[] cells,
+        Built built,
+        long[] timings
+    ) throws Exception {
+        long applyStart = System.nanoTime();
+        Object[] roomObjects = built.roomObjects;
+        Object[] buildingObjects = built.buildingObjects;
+        Class<?> cellClass = built.cellClass;
+        Class<?> buildingClass = built.buildingClass;
+
         int gridMinX = intField(grid, "minX");
         int gridMinY = intField(grid, "minY");
         Method setCell = grid.getClass().getMethod(
             "setCell", int.class, int.class, cellClass
         );
 
-        for (CellD dto : cells) {
+        parallelFor(cells.length, buildWorkers(), cellIndex -> {
+            CellD dto = cells[cellIndex];
             Object cell = cellClass.getConstructor(int.class, int.class)
                 .newInstance(dto.wx, dto.wy);
             applyInfo(cell, dto.info, dto.wx, dto.wy);
@@ -838,7 +526,7 @@ public final class PzCoreMetaCache {
             }
 
             setCell.invoke(grid, dto.wx - gridMinX, dto.wy - gridMinY, cell);
-        }
+        });
 
         timings[0] = (System.nanoTime() - applyStart) / 1_000_000L;
 
@@ -891,69 +579,6 @@ public final class PzCoreMetaCache {
     @FunctionalInterface
     private interface IndexTask {
         void run(int index) throws Exception;
-    }
-
-    private static int buildWorkers() {
-        int cores = Runtime.getRuntime().availableProcessors();
-        return Math.max(2, Math.min(cores, 8));
-    }
-
-    private static void parallelFor(int count, int workers, IndexTask task)
-        throws Exception {
-        if (count <= 0) {
-            return;
-        }
-        if (workers <= 1 || count < 512) {
-            for (int i = 0; i < count; i++) {
-                task.run(i);
-            }
-            return;
-        }
-
-        int threads = Math.min(workers, count);
-        ExecutorService pool = Executors.newFixedThreadPool(threads, runnable -> {
-            Thread thread = new Thread(runnable, "pzcore-meta-build");
-            thread.setDaemon(true);
-            return thread;
-        });
-
-        try {
-            List<Future<?>> futures = new ArrayList<>(threads);
-            int chunk = (count + threads - 1) / threads;
-            for (int t = 0; t < threads; t++) {
-                int start = t * chunk;
-                int end = Math.min(count, start + chunk);
-                if (start >= end) {
-                    break;
-                }
-                futures.add(pool.submit(() -> {
-                    try {
-                        for (int i = start; i < end; i++) {
-                            task.run(i);
-                        }
-                    } catch (Exception e) {
-                        throw new RuntimeException(e);
-                    }
-                }));
-            }
-
-            for (Future<?> future : futures) {
-                try {
-                    future.get();
-                } catch (ExecutionException e) {
-                    Throwable cause = e.getCause();
-                    if (cause instanceof Exception ex) {
-                        throw ex;
-                    }
-                    if (cause instanceof Error err) {
-                        throw err;
-                    }
-                    throw new RuntimeException(cause);
-                }
-            }
-        } finally {
-            pool.shutdownNow();
-        }
     }
 
     private static Method trovePut(Object map) throws Exception {
@@ -1011,203 +636,106 @@ public final class PzCoreMetaCache {
      * zombie voronoi and procedural cell bounds are seed-specific, so keying
      * by seed keeps several saves fast instead of thrashing a single file.
      */
-    private static Path cacheFile() {
-        String key = "default";
-        try {
-            Object gen = staticGet(Class.forName(WORLDGEN), "INSTANCE");
-            if (gen != null) {
-                long seed = ((Number) call(gen, "getSeed")).longValue();
-                String seedString = String.valueOf(call(gen, "getSeedString"));
-                key = Long.toHexString(seed) + "-" + Integer.toHexString(seedString.hashCode());
-            }
-        } catch (Throwable ignored) {
-            // Fall back to a shared file for this process.
-        }
-        return CACHE_DIR.resolve("meta-grid-" + key + ".bin");
-    }
+    /** Save directory recorded with the cache, used to drop caches of deleted saves. */
+    public static final class Header {
+        final int version;
+        final String savePath;
 
-    private static long signature() {
-        try {
-            long hash = 1469598103934665603L;
-
-            Object core = callStatic(Class.forName("zombie.core.Core"), "getInstance");
-            if (core != null) {
-                hash = mix(hash, String.valueOf(call(core, "getGameVersion")));
-            }
-
-            Object gen = staticGet(Class.forName(WORLDGEN), "INSTANCE");
-            if (gen != null) {
-                hash = mix(hash, String.valueOf(call(gen, "getSeed")));
-                hash = mix(hash, String.valueOf(call(gen, "getSeedString")));
-                hash = mix(hash, String.valueOf(call(gen, "getMinXCell")));
-                hash = mix(hash, String.valueOf(call(gen, "getMinYCell")));
-                hash = mix(hash, String.valueOf(call(gen, "getMaxXCell")));
-                hash = mix(hash, String.valueOf(call(gen, "getMaxYCell")));
-            }
-
-            Object mapFiles = staticGet(Class.forName(ISOLOT), "MapFiles");
-            if (!(mapFiles instanceof List<?> list) || list.isEmpty()) {
-                return 0L;
-            }
-            hash = mix(hash, Integer.toString(list.size()));
-            for (Object mapFilesEntry : list) {
-                hash = mix(hash, String.valueOf(get(mapFilesEntry, "mapDirectoryAbsolutePath")));
-                hash = mix(hash, Integer.toString(intField(mapFilesEntry, "priority")));
-                Object names = get(mapFilesEntry, "infoFileNames");
-                Object headers = get(mapFilesEntry, "infoHeaders");
-                if (!(names instanceof Map<?, ?> map) || !(headers instanceof Map<?, ?> headerMap)) {
-                    continue;
-                }
-                List<String> keys = new ArrayList<>();
-                for (Object key : headerMap.keySet()) {
-                    keys.add(String.valueOf(key));
-                }
-                keys.sort(String::compareTo);
-                for (String key : keys) {
-                    hash = mix(hash, key);
-                    String path = String.valueOf(map.get(key));
-                    hash = mix(hash, path);
-                    try {
-                        Path file = Path.of(path);
-                        hash = mix(hash, Long.toString(Files.size(file)));
-                        hash = mix(hash, Long.toString(
-                            Files.getLastModifiedTime(file).toMillis()
-                        ));
-                    } catch (Exception ignored) {
-                        hash = mix(hash, "?");
-                    }
-                }
-            }
-            return hash;
-        } catch (Throwable t) {
-            return 0L;
+        Header(int version, String savePath) {
+            this.version = version;
+            this.savePath = savePath;
         }
     }
 
-    private static long mix(long hash, String value) {
-        hash ^= value.hashCode();
-        return hash * 1099511628211L;
+    public static final class MapMeta {
+        String dir;
+        int priority;
+        List<Stat> stats;
     }
 
-    // ------------------------------------------------------------------
-    // Reflection helpers
-    // ------------------------------------------------------------------
+    public static final class Stat {
+        String key;
+        String path;
+        long size;
+        long mtime;
+        boolean ok;
+    }
 
-    private static Field field(Class<?> type, String name) throws Exception {
-        String key = type.getName() + "#" + name;
-        Field found = FIELDS.get(key);
-        if (found != null) {
-            return found;
+    public static final class Built {
+        final Object[] roomObjects;
+        final Object[] buildingObjects;
+        final Class<?> cellClass;
+        final Class<?> buildingClass;
+
+        Built(
+            Object[] roomObjects,
+            Object[] buildingObjects,
+            Class<?> cellClass,
+            Class<?> buildingClass
+        ) {
+            this.roomObjects = roomObjects;
+            this.buildingObjects = buildingObjects;
+            this.cellClass = cellClass;
+            this.buildingClass = buildingClass;
         }
-        Class<?> current = type;
-        while (current != null) {
-            try {
-                found = current.getDeclaredField(name);
-                found.setAccessible(true);
-                FIELDS.put(key, found);
-                return found;
-            } catch (NoSuchFieldException e) {
-                current = current.getSuperclass();
-            }
+    }
+
+    public static final class Prepared {
+        final Path path;
+        final long size;
+        final long mtime;
+        final long signature;
+        final int width;
+        final int height;
+        final int minX;
+        final int minY;
+        final int maxX;
+        final int maxY;
+        final String savePath;
+        final RoomD[] rooms;
+        final BuildingD[] buildings;
+        final CellD[] cells;
+        final int[] expected;
+        final Built built;
+
+        Prepared(
+            Path path,
+            long size,
+            long mtime,
+            long signature,
+            int width,
+            int height,
+            int minX,
+            int minY,
+            int maxX,
+            int maxY,
+            String savePath,
+            RoomD[] rooms,
+            BuildingD[] buildings,
+            CellD[] cells,
+            int[] expected,
+            Built built
+        ) {
+            this.path = path;
+            this.size = size;
+            this.mtime = mtime;
+            this.signature = signature;
+            this.width = width;
+            this.height = height;
+            this.minX = minX;
+            this.minY = minY;
+            this.maxX = maxX;
+            this.maxY = maxY;
+            this.savePath = savePath;
+            this.rooms = rooms;
+            this.buildings = buildings;
+            this.cells = cells;
+            this.expected = expected;
+            this.built = built;
         }
-        throw new NoSuchFieldException(key);
     }
 
-    private static Object get(Object target, String name) throws Exception {
-        return field(target.getClass(), name).get(target);
-    }
-
-    private static void set(Object target, String name, Object value) throws Exception {
-        field(target.getClass(), name).set(target, value);
-    }
-
-    private static Object staticGet(Class<?> type, String name) throws Exception {
-        return field(type, name).get(null);
-    }
-
-    private static int intField(Object target, String name) throws Exception {
-        return ((Number) get(target, name)).intValue();
-    }
-
-    private static long longField(Object target, String name) throws Exception {
-        return ((Number) get(target, name)).longValue();
-    }
-
-    private static boolean boolField(Object target, String name) throws Exception {
-        return (Boolean) get(target, name);
-    }
-
-    private static Object call(Object target, String name, Object... args) throws Exception {
-        return method(target.getClass(), name, args).invoke(target, args);
-    }
-
-    private static Object callStatic(Class<?> type, String name, Object... args) throws Exception {
-        return method(type, name, args).invoke(null, args);
-    }
-
-    private static Method privateMethod(Class<?> type, String name, Class<?>... params)
-        throws Exception {
-        Method method = type.getDeclaredMethod(name, params);
-        method.setAccessible(true);
-        return method;
-    }
-
-    private static Method method(Class<?> type, String name, Object... args) throws Exception {
-        StringBuilder key = new StringBuilder(type.getName()).append('#').append(name).append('(');
-        for (Object arg : args) {
-            key.append(arg == null ? "null" : arg.getClass().getName()).append(',');
-        }
-        String cacheKey = key.append(')').toString();
-        Method found = METHODS.get(cacheKey);
-        if (found != null) {
-            return found;
-        }
-        Class<?> current = type;
-        while (current != null) {
-            for (Method candidate : current.getDeclaredMethods()) {
-                if (!candidate.getName().equals(name)
-                    || candidate.getParameterCount() != args.length) {
-                    continue;
-                }
-                Class<?>[] parameters = candidate.getParameterTypes();
-                boolean matches = true;
-                for (int i = 0; i < parameters.length; i++) {
-                    if (args[i] != null && !wrap(parameters[i]).isInstance(args[i])) {
-                        matches = false;
-                        break;
-                    }
-                }
-                if (matches) {
-                    candidate.setAccessible(true);
-                    METHODS.put(cacheKey, candidate);
-                    return candidate;
-                }
-            }
-            current = current.getSuperclass();
-        }
-        throw new NoSuchMethodException(cacheKey);
-    }
-
-    private static Class<?> wrap(Class<?> type) {
-        if (!type.isPrimitive()) {
-            return type;
-        }
-        if (type == int.class) return Integer.class;
-        if (type == long.class) return Long.class;
-        if (type == boolean.class) return Boolean.class;
-        if (type == byte.class) return Byte.class;
-        if (type == short.class) return Short.class;
-        if (type == float.class) return Float.class;
-        if (type == double.class) return Double.class;
-        if (type == char.class) return Character.class;
-        return Void.class;
-    }
-
-    // ------------------------------------------------------------------
-    // DTOs
-    // ------------------------------------------------------------------
-
-    private static final class RoomD {
+    public static final class RoomD {
         long id;
         long metaId;
         String name;
@@ -1229,7 +757,7 @@ public final class PzCoreMetaCache {
         int[] objects;
     }
 
-    private static final class BuildingD {
+    public static final class BuildingD {
         long id;
         long metaId;
         int x;
@@ -1256,7 +784,7 @@ public final class PzCoreMetaCache {
         int[] emptyOutside;
     }
 
-    private static final class CellD {
+    public static final class CellD {
         int wx;
         int wy;
         InfoD info;
@@ -1264,7 +792,7 @@ public final class PzCoreMetaCache {
         int[] buildings;
     }
 
-    private static final class InfoD {
+    public static final class InfoD {
         int width;
         int height;
         int minLevel;
@@ -1278,16 +806,20 @@ public final class PzCoreMetaCache {
         boolean[] adjacent;
     }
 
-    private static final class GridD {
+    public static final class GridD {
         int width;
         int height;
         int minX;
         int minY;
         int maxX;
         int maxY;
+        String savePath;
         List<RoomD> rooms;
         List<BuildingD> buildings;
         List<CellD> cells;
         int[] gridBuildings;
     }
 }
+
+
+

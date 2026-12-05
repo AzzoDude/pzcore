@@ -120,11 +120,14 @@ public final class PzCoreModWalk {
             }
             bootMods = mods;
 
+            Class<?> infoClass = Class.forName(
+                "zombie.gameStates.ChooseGameInfo"
+            );
+            Method details = infoClass.getMethod(
+                "getAvailableModDetails", String.class
+            );
             Class<?> modClass = Class.forName(
                 "zombie.gameStates.ChooseGameInfo$Mod"
-            );
-            Method details = modClass.getMethod(
-                "getAvailableModDetails", String.class
             );
             Method commonDir = modClass.getMethod("getCommonDir");
             Method versionDir = modClass.getMethod("getVersionDir");

@@ -31,10 +31,13 @@ public final class PzCoreLoadProfiler {
     public static void beginLoad() {
         PzCoreGameHooks.resetLoadState();
         PzCoreAgent.retransformIsoWorld();
-        // The prefetch is its own background job and keeps running until the
-        // cache is warm. Pausing is opt-in because it can leave the asset
-        // loader to re-read the same files cold.
-        if (Boolean.getBoolean("pzcore.load.pauseDuringLoad")) {
+        // The prefetch is a background job. By default it pauses for the
+        // duration of the load so it cannot compete for disk with the Lua /
+        // map-zone / chunk work; -Dpzcore.load.pauseDuringLoad=false keeps it
+        // running as before.
+        if (Boolean.parseBoolean(System.getProperty(
+            "pzcore.load.pauseDuringLoad", "true"
+        ))) {
             pausePrefetch();
         }
         synchronized (PHASES) {
@@ -51,6 +54,7 @@ public final class PzCoreLoadProfiler {
         PzCoreLog.info(
             "load profile sendDone vehicleSkips="
                 + PzCoreGameHooks.skippedVehicleChecks()
+                + " heapMb=" + heapUsedMb()
         );
 
         PzCoreAgent.startLoadPrefetch();
@@ -72,8 +76,7 @@ public final class PzCoreLoadProfiler {
     }
 
     /** Retained for older patches: acts as a boundary at WorldStreamer end. */
-    public static void startPhaseTiming() {
-        synchronized (PHASES) {
+    public static void startPhaseTiming() {        synchronized (PHASES) {
             if (phaseStart == 0L) {
                 phaseStart = System.nanoTime();
             }
@@ -183,5 +186,10 @@ public final class PzCoreLoadProfiler {
         } catch (Throwable t) {
             return false;
         }
+    }
+
+    private static long heapUsedMb() {
+        Runtime runtime = Runtime.getRuntime();
+        return (runtime.totalMemory() - runtime.freeMemory()) / (1024 * 1024);
     }
 }

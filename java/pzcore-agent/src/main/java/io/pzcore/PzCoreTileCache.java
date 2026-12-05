@@ -1,5 +1,6 @@
 package io.pzcore;
 
+import io.pzcore.cache.CacheStore;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
@@ -32,9 +33,7 @@ public final class PzCoreTileCache {
         System.getProperty("user.dir", ".")
     ).toAbsolutePath().normalize();
     private static final Path TILE_DIR = GAME_DIR.resolve("media/tile_definitions");
-    private static final Path CACHE_FILE = Path.of(
-        System.getProperty("user.home"), "Zomboid", "PzCore", "tile-props.bin"
-    );
+    private static final Path CACHE_FILE = CacheStore.file("tile-props.bin");
     private static final Set<String> BASE_FILE_NAMES = Set.of(
         "newtiledefinitions.tiles",
         "tiledefinitions_erosion.tiles",

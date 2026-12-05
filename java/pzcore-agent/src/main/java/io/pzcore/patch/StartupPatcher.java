@@ -1,0 +1,229 @@
+package io.pzcore.patch;
+
+import java.util.*;
+import org.objectweb.asm.*;
+import org.objectweb.asm.tree.*;
+import io.pzcore.*;
+import static io.pzcore.patch.PatchSupport.*;
+
+
+public final class StartupPatcher {
+    public static byte[] patchGameLoading(byte[] classfileBuffer) {
+        try {
+            ClassReader reader = new ClassReader(classfileBuffer);
+            ClassNode node = new ClassNode();
+            reader.accept(node, 0);
+
+            boolean patchedReset = false;
+            boolean patchedFinish = false;
+
+            for (MethodNode method : node.methods) {
+                if ("enter".equals(method.name) && "()V".equals(method.desc)) {
+                    prependStaticCall(method, "beginLoad");
+                    patchedReset = true;
+                } else if ("SendDone".equals(method.name)
+                    && "()V".equals(method.desc)) {
+                    prependStaticCall(method, "sendDone");
+                    patchedFinish = true;
+                }
+            }
+
+            if (!patchedReset && !patchedFinish) {
+                return null;
+            }
+
+            ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
+            node.accept(writer);
+
+            PzCoreLog.info(
+                "patched GameLoadingState profile: beginLoad=" + patchedReset
+                    + " sendDone=" + patchedFinish
+            );
+            return writer.toByteArray();
+        } catch (Throwable t) {
+            PzCoreLog.warn("GameLoadingState profile patch failed: " + t);
+            return null;
+        }
+    }
+
+    /**
+     * Attributes the silent tail of LoadPlayer: the stock map_p.bin path is
+     * fast, but a missing map_p.bin runs importPlayersFromVehiclesDB() and
+     * loadLocalPlayer(), which can block for many seconds. Phase marks split
+     * those calls and the IsoPlayer byte load on the file path.
+     */
+    public static byte[] patchIsoCell(byte[] classfileBuffer) {
+        try {
+            ClassReader reader = new ClassReader(classfileBuffer);
+            ClassNode node = new ClassNode();
+            reader.accept(node, 0);
+
+            MethodNode loadPlayer = null;
+            for (MethodNode method : node.methods) {
+                if ("LoadPlayer".equals(method.name) && "(I)Z".equals(method.desc)) {
+                    loadPlayer = method;
+                    break;
+                }
+            }
+
+            if (loadPlayer == null) {
+                return null;
+            }
+
+            for (AbstractInsnNode insn : loadPlayer.instructions.toArray()) {
+                if (insn instanceof MethodInsnNode call
+                    && "io/pzcore/PzCoreLoadProfiler".equals(call.owner)) {
+                    return null;
+                }
+            }
+
+            insertCallMark(loadPlayer, "zombie/savefile/PlayerDB", "importPlayersFromVehiclesDB", "()V", "playerImport");
+            insertCallMark(loadPlayer, "zombie/savefile/PlayerDB", "loadLocalPlayer", "(I)Z", "playerDb");
+            insertCallMark(loadPlayer, "zombie/characters/IsoPlayer", "load", "(Ljava/nio/ByteBuffer;I)V", "playerBytes");
+            insertCallMark(loadPlayer, "zombie/savefile/PlayerDB", "saveLocalPlayersForce", "()V", "playerSave");
+            insertCallMark(loadPlayer, "zombie/savefile/PlayerDB", "uploadLocalPlayers2DB", "()V", "playerUpload");
+
+            ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
+            node.accept(writer);
+            PzCoreLog.info("patched IsoCell: LoadPlayer timing");
+            return writer.toByteArray();
+        } catch (Throwable t) {
+            PzCoreLog.warn("IsoCell patch failed: " + t);
+            return null;
+        }
+    }
+
+    public static void insertCallMark(
+        MethodNode method,
+        String owner,
+        String name,
+        String desc,
+        String phase
+    ) {
+        AbstractInsnNode anchor = findLastCall(method, owner, name, desc);
+        if (anchor != null) {
+            insertMarkAfter(method, anchor, phase);
+        }
+    }
+
+    public static byte[] patchStartupIdle(byte[] classfileBuffer) {
+        try {
+            ClassReader reader = new ClassReader(classfileBuffer);
+            ClassNode node = new ClassNode();
+            reader.accept(node, 0);
+
+            MethodNode enter = null;
+            for (MethodNode method : node.methods) {
+                if ("enter".equals(method.name) && "()V".equals(method.desc)) {
+                    enter = method;
+                    break;
+                }
+            }
+
+            if (enter == null) {
+                return null;
+            }
+
+            boolean hasPrefetch = false;
+            boolean hasPreload = false;
+            for (AbstractInsnNode insn : enter.instructions.toArray()) {
+                if (insn instanceof MethodInsnNode call
+                    && "io/pzcore/PzCoreAgent".equals(call.owner)
+                    && "startLoadPrefetch".equals(call.name)) {
+                    hasPrefetch = true;
+                }
+                if (insn instanceof MethodInsnNode call
+                    && "io/pzcore/PzCoreMetaCache".equals(call.owner)
+                    && "preloadAsync".equals(call.name)) {
+                    hasPreload = true;
+                }
+            }
+            if (hasPrefetch && hasPreload) {
+                return null;
+            }
+
+            InsnList code = new InsnList();
+            if (!hasPreload) {
+                code.add(new MethodInsnNode(
+                    Opcodes.INVOKESTATIC,
+                    "io/pzcore/PzCoreMetaCache",
+                    "preloadAsync",
+                    "()V",
+                    false
+                ));
+            }
+            if (!hasPrefetch) {
+                code.add(new MethodInsnNode(
+                    Opcodes.INVOKESTATIC,
+                    "io/pzcore/PzCoreAgent",
+                    "startLoadPrefetch",
+                    "()V",
+                    false
+                ));
+            }
+            enter.instructions.insert(code);
+
+            ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
+            node.accept(writer);
+            PzCoreLog.info("patched " + node.name + ": idle prefetch");
+            return writer.toByteArray();
+        } catch (Throwable t) {
+            PzCoreLog.warn("startup idle patch failed: " + t);
+            return null;
+        }
+    }
+
+    public static byte[] patchPlayerDb(byte[] classfileBuffer) {
+        try {
+            ClassReader reader = new ClassReader(classfileBuffer);
+            ClassNode node = new ClassNode();
+            reader.accept(node, 0);
+
+            MethodNode local = null;
+            MethodNode load = null;
+            for (MethodNode method : node.methods) {
+                if ("loadLocalPlayer".equals(method.name) && "(I)Z".equals(method.desc)) {
+                    local = method;
+                } else if ("loadPlayer".equals(method.name)
+                    && "(ILzombie/characters/IsoPlayer;)Z".equals(method.desc)) {
+                    load = method;
+                }
+            }
+
+            if (local == null || load == null) {
+                return null;
+            }
+
+            for (AbstractInsnNode insn : local.instructions.toArray()) {
+                if (insn instanceof MethodInsnNode call
+                    && "io/pzcore/PzCoreLoadProfiler".equals(call.owner)) {
+                    return null;
+                }
+            }
+
+            // Split the two-second loadLocalPlayer call into player object
+            // construction, the SQLite row read and the player byte load.
+            insertCallMark(
+                local, "zombie/characters/IsoPlayer", "<init>",
+                "(Lzombie/iso/IsoCell;)V", "playerCreate"
+            );
+            insertCallMark(
+                load, "zombie/savefile/PlayerDB$IPlayerStore", "load",
+                "(Lzombie/savefile/PlayerDB$PlayerData;)Z", "playerRow"
+            );
+            insertCallMark(
+                load, "zombie/characters/IsoPlayer", "load",
+                "(Ljava/nio/ByteBuffer;I)V", "playerBytes"
+            );
+
+            ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
+            node.accept(writer);
+            PzCoreLog.info("patched PlayerDB: player timing");
+            return writer.toByteArray();
+        } catch (Throwable t) {
+            PzCoreLog.warn("PlayerDB patch failed: " + t);
+            return null;
+        }
+    }
+
+}
