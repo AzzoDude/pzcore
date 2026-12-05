@@ -125,11 +125,7 @@ public final class StartupPatcher {
         },
         description = "Idle prefetch and menu warm-up"
     )
-    public static byte[] patchStartupIdle(
-        String className,
-        byte[] classfileBuffer,
-        boolean redefined
-    ) {
+    public static byte[] patchStartupIdle(byte[] classfileBuffer) {
         try {
             ClassReader reader = new ClassReader(classfileBuffer);
             ClassNode node = new ClassNode();
@@ -147,15 +143,10 @@ public final class StartupPatcher {
                 return null;
             }
 
-            // MainScreenState is the safe point for data-backed warm-ups:
-            // mods and the virtual file system are mounted by then.
-            boolean mainMenu = className != null
-                && className.endsWith("MainScreenState");
-            String warmMethod = mainMenu ? "warmMenuAsync" : "warmAsync";
-
             boolean hasPrefetch = false;
             boolean hasPreload = false;
             boolean hasWarm = false;
+            boolean hasTilePreread = false;
             for (AbstractInsnNode insn : enter.instructions.toArray()) {
                 if (insn instanceof MethodInsnNode call
                     && "io/pzcore/PzCoreAgent".equals(call.owner)
@@ -169,21 +160,34 @@ public final class StartupPatcher {
                 }
                 if (insn instanceof MethodInsnNode call
                     && "io/pzcore/PzCoreAnimationWarm".equals(call.owner)
-                    && ("warmAsync".equals(call.name)
-                        || "warmMenuAsync".equals(call.name))) {
+                    && "warmAsync".equals(call.name)) {
                     hasWarm = true;
                 }
+                if (insn instanceof MethodInsnNode call
+                    && "io/pzcore/PzCoreTileCache".equals(call.owner)
+                    && "prereadAsync".equals(call.name)) {
+                    hasTilePreread = true;
+                }
             }
-            if (hasPrefetch && hasPreload && hasWarm) {
+            if (hasPrefetch && hasPreload && hasWarm && hasTilePreread) {
                 return null;
             }
 
             InsnList code = new InsnList();
+            if (!hasTilePreread) {
+                code.add(new MethodInsnNode(
+                    Opcodes.INVOKESTATIC,
+                    "io/pzcore/PzCoreTileCache",
+                    "prereadAsync",
+                    "()V",
+                    false
+                ));
+            }
             if (!hasWarm) {
                 code.add(new MethodInsnNode(
                     Opcodes.INVOKESTATIC,
                     "io/pzcore/PzCoreAnimationWarm",
-                    warmMethod,
+                    "warmAsync",
                     "()V",
                     false
                 ));

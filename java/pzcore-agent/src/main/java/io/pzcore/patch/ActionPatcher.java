@@ -7,7 +7,7 @@ import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.MethodNode;
 import io.pzcore.PzCoreLog;
 
-/** Makes the menu action-group warm and the load use one cached group. */
+/** Makes the post-map-zones warm and the player load share one cached group. */
 public final class ActionPatcher {
     private ActionPatcher() {}
 

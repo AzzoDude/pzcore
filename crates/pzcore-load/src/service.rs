@@ -281,6 +281,15 @@ fn prefetch_media(
         }
     }
 
+    // PzCore's own tile/meta caches are read by the load thread before any
+    // map data. Warm them first so the cache hit is memory, not disk.
+    warm_tree_direct(
+        &home_dir.join("Zomboid").join("PzCore").join("cache"),
+        paused,
+        stats,
+        is_bin,
+    );
+
     // Lotheaders first: the meta-grid threads need them early. They are
     // separate from the 4 GB of lotpacks.
     send_tree(
@@ -292,6 +301,8 @@ fn prefetch_media(
     );
 
     let mut roots = Vec::new();
+    roots.push(game_dir.join("media").join("AnimSets"));
+    roots.push(game_dir.join("media").join("actiongroups"));
     roots.push(home_dir.join("Zomboid").join("mods"));
     roots.push(game_dir.join("mods"));
     roots.push(game_dir.join("media").join("scripts"));

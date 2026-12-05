@@ -25,6 +25,7 @@ public final class PzCoreLoadProfiler {
 
     private static final Map<String, Long> PHASES = new LinkedHashMap<>();
     private static long phaseStart;
+    private static long loadStart;
 
     private PzCoreLoadProfiler() {}
 
@@ -45,11 +46,15 @@ public final class PzCoreLoadProfiler {
             // including tile definitions and the meta-grid section that used
             // to be invisible.
             phaseStart = System.nanoTime();
+            loadStart = phaseStart;
         }
         PzCoreLog.info("load profile begin");
     }
 
     public static void sendDone() {
+        long totalMs = loadStart == 0L
+            ? 0L
+            : (System.nanoTime() - loadStart) / 1_000_000L;
         PzCoreLog.info(
             "load profile sendDone vehicleSkips="
                 + PzCoreGameHooks.skippedVehicleChecks()
@@ -61,7 +66,9 @@ public final class PzCoreLoadProfiler {
 
         synchronized (PHASES) {
             if (!PHASES.isEmpty()) {
-                StringBuilder line = new StringBuilder("load profile phases");
+                StringBuilder line = new StringBuilder(
+                    "load profile phases total=" + totalMs + "ms"
+                );
                 for (var entry : PHASES.entrySet()) {
                     line.append(' ').append(entry.getKey())
                         .append('=').append(entry.getValue() / 1_000_000L)
@@ -71,6 +78,7 @@ public final class PzCoreLoadProfiler {
                 PHASES.clear();
             }
             phaseStart = 0L;
+            loadStart = 0L;
         }
     }
 
@@ -89,6 +97,12 @@ public final class PzCoreLoadProfiler {
                 PHASES.put(phase, now - phaseStart);
             }
             phaseStart = now;
+        }
+
+        // Early world/Lua setup is complete here; start the action-group parse
+        // in the window before the player is constructed.
+        if ("mapZonesDone".equals(phase)) {
+            PzCoreAnimationWarm.warmActionGroupAfterZones();
         }
     }
 

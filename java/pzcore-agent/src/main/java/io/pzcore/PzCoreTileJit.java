@@ -31,6 +31,12 @@ public final class PzCoreTileJit {
             + "{ match: \"zombie/iso/IsoMovingObject.<init>\","
             + " c1: { inline: \"-*.*\" }, c2: { inline: \"-*.*\" } },"
             + "{ match: \"zombie/iso/IsoObject.<init>\","
+            + " c1: { inline: \"-*.*\" }, c2: { inline: \"-*.*\" } },"
+            + "{ match: \"zombie/characters/action/ActionGroup.getActionGroup\","
+            + " c1: { inline: \"-*.*\" }, c2: { inline: \"-*.*\" } },"
+            + "{ match: \"zombie/characters/action/ActionGroup.load\","
+            + " c1: { inline: \"-*.*\" }, c2: { inline: \"-*.*\" } },"
+            + "{ match: \"zombie/characters/action/ActionState.load\","
             + " c1: { inline: \"-*.*\" }, c2: { inline: \"-*.*\" } }]";
 
     private PzCoreTileJit() {}

@@ -53,6 +53,8 @@ public final class PzCoreTileCache {
     private static boolean loaded;
     private static boolean saved;
     private static boolean tainted;
+    private static volatile Thread prereadThread;
+    private static volatile Prepared preread;
 
     private PzCoreTileCache() {}
 
@@ -110,6 +112,40 @@ public final class PzCoreTileCache {
     }
 
     /**
+     * Parses the cache file at the menu, off the load thread.
+     *
+     * This is pure file/string work: it does not touch IsoWorld or the sprite
+     * manager. beginLoad() validates and applies the prepared data, so the
+     * load only pays the small apply step.
+     */
+    public static synchronized void prereadAsync() {
+        if (!ENABLED || loaded || prereadThread != null) {
+            return;
+        }
+
+        Thread thread = new Thread(() -> {
+            long start = System.nanoTime();
+            Prepared prepared = readCache();
+            preread = prepared;
+            long ms = (System.nanoTime() - start) / 1_000_000L;
+            if (prepared == null) {
+                PzCoreLog.info("tile cache preread miss");
+            } else {
+                PzCoreLog.info(
+                    "tile cache preread files=" + prepared.files.size()
+                        + " images=" + prepared.images.size()
+                        + " properties=" + prepared.properties.size()
+                        + " ms=" + ms
+                );
+            }
+        }, "pzcore-tile-preread");
+        thread.setDaemon(true);
+        thread.setPriority(Math.max(Thread.MIN_PRIORITY, Thread.NORM_PRIORITY - 1));
+        prereadThread = thread;
+        thread.start();
+    }
+
+    /**
      * Called before the base tile property files are parsed.
      *
      * @return true when the cache was applied and the property calls can be
@@ -127,11 +163,44 @@ public final class PzCoreTileCache {
         }
 
         attempted = true;
-        loaded = loadCache();
+        awaitPreread();
+
+        Prepared prepared = preread;
+        preread = null;
+        if (prepared != null) {
+            try {
+                apply(prepared.images, prepared.properties);
+                loaded = true;
+                PzCoreLog.info(
+                    "tile cache hit files=" + prepared.files.size()
+                        + " images=" + prepared.images.size()
+                        + " properties=" + prepared.properties.size()
+                        + " prebuilt=true"
+                );
+            } catch (Throwable t) {
+                PzCoreLog.warn("tile cache preread apply failed: " + t);
+            }
+        }
+
+        if (!loaded) {
+            loaded = loadCache();
+        }
         if (!loaded) {
             PzCoreLog.info("tile cache miss");
         }
         return loaded;
+    }
+
+    private static void awaitPreread() {
+        Thread thread = prereadThread;
+        if (thread == null || thread == Thread.currentThread()) {
+            return;
+        }
+        try {
+            thread.join();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     /** Called before mod tile definitions are parsed. */
@@ -187,8 +256,28 @@ public final class PzCoreTileCache {
     }
 
     private static boolean loadCache() {
-        if (!Files.isRegularFile(CACHE_FILE)) {
+        Prepared prepared = readCache();
+        if (prepared == null) {
             return false;
+        }
+
+        try {
+            apply(prepared.images, prepared.properties);
+            PzCoreLog.info(
+                "tile cache hit files=" + prepared.files.size()
+                    + " images=" + prepared.images.size()
+                    + " properties=" + prepared.properties.size()
+            );
+            return true;
+        } catch (Throwable t) {
+            PzCoreLog.warn("tile cache load failed: " + t);
+            return false;
+        }
+    }
+
+    private static Prepared readCache() {
+        if (!Files.isRegularFile(CACHE_FILE)) {
+            return null;
         }
 
         try (DataInputStream in = new DataInputStream(
@@ -196,13 +285,13 @@ public final class PzCoreTileCache {
         )) {
             if (in.readInt() != MAGIC || in.readInt() != VERSION) {
                 PzCoreLog.warn("tile cache header mismatch");
-                return false;
+                return null;
             }
 
             int fileCount = in.readInt();
             if (fileCount < 0 || fileCount > 4096) {
                 PzCoreLog.warn("tile cache invalid file count " + fileCount);
-                return false;
+                return null;
             }
 
             List<FileSig> files = new ArrayList<>(fileCount);
@@ -215,12 +304,12 @@ public final class PzCoreTileCache {
                 PzCoreLog.warn(
                     "tile cache stale files=" + files.size() + "/" + current.size()
                 );
-                return false;
+                return null;
             }
 
             int imageCount = in.readInt();
             if (imageCount < 0 || imageCount > 1_000_000) {
-                return false;
+                return null;
             }
 
             List<String> images = new ArrayList<>(imageCount);
@@ -230,7 +319,7 @@ public final class PzCoreTileCache {
 
             int propertyCount = in.readInt();
             if (propertyCount < 0 || propertyCount > 1_000_000) {
-                return false;
+                return null;
             }
 
             Map<String, List<String>> properties = new HashMap<>();
@@ -238,7 +327,7 @@ public final class PzCoreTileCache {
                 String key = readString(in);
                 int valueCount = in.readInt();
                 if (valueCount < 0 || valueCount > 1_000_000) {
-                    return false;
+                    return null;
                 }
 
                 List<String> values = new ArrayList<>(valueCount);
@@ -248,18 +337,18 @@ public final class PzCoreTileCache {
                 properties.put(key, values);
             }
 
-            apply(images, properties);
-            PzCoreLog.info(
-                "tile cache hit files=" + files.size()
-                    + " images=" + images.size()
-                    + " properties=" + properties.size()
-            );
-            return true;
+            return new Prepared(files, images, properties);
         } catch (Throwable t) {
-            PzCoreLog.warn("tile cache load failed: " + t);
-            return false;
+            PzCoreLog.warn("tile cache read failed: " + t);
+            return null;
         }
     }
+
+    private record Prepared(
+        List<FileSig> files,
+        List<String> images,
+        Map<String, List<String>> properties
+    ) {}
 
     private static void apply(
         List<String> images,

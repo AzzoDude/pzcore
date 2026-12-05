@@ -12,7 +12,7 @@ import java.lang.reflect.Method;
  */
 public final class PzCoreAnimationWarm {
     private static volatile boolean started;
-    private static volatile boolean menuStarted;
+    private static volatile boolean actionStarted;
     private static volatile Thread warmThread;
 
     private PzCoreAnimationWarm() {}
@@ -31,21 +31,22 @@ public final class PzCoreAnimationWarm {
     }
 
     /**
-     * Main-menu warm: animation set first, then the player action group.
+     * Loads the player action group after the early load phases are done.
      *
-     * ActionGroup.getActionGroup("player") lazily parses actiongroups/player
-     * and costs ~3.4 s on the first IsoPlayer. The main menu is after mods and
-     * the virtual file system are mounted, so the parsed group is complete and
-     * is reused by the load. The method is patched synchronized, so a very
-     * fast Continue waits for this warm instead of parsing twice.
+     * The first IsoPlayer spends ~3.4 s in ActionGroup.getActionGroup("player"),
+     * which parses the actiongroups/player tree. Doing that at the menu was too
+     * early and produced a broken action state machine. OnLoadedMapZones is the
+     * first point where the early world/Lua setup is finished, and the main
+     * thread still has item/collision/streamer work to do, so the parse runs in
+     * that window. ActionGroup.getActionGroup is synchronized, so a player
+     * created before it finishes simply waits instead of parsing twice.
      */
-    public static synchronized void warmMenuAsync() {
-        warmAsync();
-        if (menuStarted
+    public static synchronized void warmActionGroupAfterZones() {
+        if (actionStarted
             || "off".equals(System.getProperty("pzcore.actionwarm"))) {
             return;
         }
-        menuStarted = true;
+        actionStarted = true;
 
         Thread thread = new Thread(
             PzCoreAnimationWarm::warmActionGroup, "pzcore-action-warm"
@@ -56,7 +57,16 @@ public final class PzCoreAnimationWarm {
     }
 
     private static void warmActionGroup() {
-        awaitAnimationWarm();
+        Thread anim = warmThread;
+        if (anim != null && anim != Thread.currentThread()) {
+            try {
+                anim.join();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+        }
+
         long start = System.nanoTime();
         try {
             Class<?> group = Class.forName(
@@ -70,18 +80,6 @@ public final class PzCoreAnimationWarm {
             );
         } catch (Throwable t) {
             PzCoreLog.warn("action warm failed: " + t);
-        }
-    }
-
-    private static void awaitAnimationWarm() {
-        Thread thread = warmThread;
-        if (thread == null || thread == Thread.currentThread()) {
-            return;
-        }
-        try {
-            thread.join();
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
         }
     }
 
