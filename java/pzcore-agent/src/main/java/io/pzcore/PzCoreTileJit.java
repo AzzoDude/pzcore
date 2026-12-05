@@ -25,6 +25,12 @@ public final class PzCoreTileJit {
             + "{ match: \"zombie/characters/IsoPlayer.<init>\","
             + " c1: { inline: \"-*.*\" }, c2: { inline: \"-*.*\" } },"
             + "{ match: \"zombie/characters/IsoLivingCharacter.<init>\","
+            + " c1: { inline: \"-*.*\" }, c2: { inline: \"-*.*\" } },"
+            + "{ match: \"zombie/characters/IsoGameCharacter.<init>\","
+            + " c1: { inline: \"-*.*\" }, c2: { inline: \"-*.*\" } },"
+            + "{ match: \"zombie/iso/IsoMovingObject.<init>\","
+            + " c1: { inline: \"-*.*\" }, c2: { inline: \"-*.*\" } },"
+            + "{ match: \"zombie/iso/IsoObject.<init>\","
             + " c1: { inline: \"-*.*\" }, c2: { inline: \"-*.*\" } }]";
 
     private PzCoreTileJit() {}

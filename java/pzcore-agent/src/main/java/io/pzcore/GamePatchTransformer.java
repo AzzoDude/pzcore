@@ -2,6 +2,7 @@ package io.pzcore;
 
 import io.pzcore.patch.AssetPatcher;
 import io.pzcore.patch.ChunkPatcher;
+import io.pzcore.patch.CharacterPatcher;
 import io.pzcore.patch.MetaGridPatcher;
 import io.pzcore.patch.ModelPatcher;
 import io.pzcore.patch.ModdingPatcher;
@@ -31,6 +32,9 @@ public final class GamePatchTransformer implements ClassFileTransformer {
     private static final String LUA_MANAGER = "zombie/Lua/LuaManager";
     private static final String MODEL = "zombie/core/skinnedmodel/model/Model";
     private static final String ISO_PLAYER = "zombie/characters/IsoPlayer";
+    private static final String ISO_GAME_CHARACTER =
+        "zombie/characters/IsoGameCharacter";
+    private static final String ISO_MOVING_OBJECT = "zombie/iso/IsoMovingObject";
 
     @Override
     public byte[] transform(
@@ -83,6 +87,12 @@ public final class GamePatchTransformer implements ClassFileTransformer {
         }
         if (ISO_PLAYER.equals(className)) {
             return ModelPatcher.patchIsoPlayer(classfileBuffer);
+        }
+        if (ISO_GAME_CHARACTER.equals(className)) {
+            return CharacterPatcher.patchIsoGameCharacter(classfileBuffer);
+        }
+        if (ISO_MOVING_OBJECT.equals(className)) {
+            return CharacterPatcher.patchIsoMovingObject(classfileBuffer);
         }
         if (ZOMBOID_FS.equals(className)) {
             return ModdingPatcher.patchZomboidFileSystem(classfileBuffer);

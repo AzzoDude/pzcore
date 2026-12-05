@@ -81,7 +81,9 @@ public final class PzCoreAgent {
                     && !"zombie.core.skinnedmodel.model.Model".equals(name)
                     && !"zombie.characters.IsoPlayer".equals(name)
                     && !"zombie.savefile.PlayerDB".equals(name)
-                    && !"zombie.iso.IsoCell".equals(name)) {
+                    && !"zombie.iso.IsoCell".equals(name)
+                    && !"zombie.characters.IsoGameCharacter".equals(name)
+                    && !"zombie.iso.IsoMovingObject".equals(name)) {
                     continue;
                 }
                 try {

@@ -47,6 +47,14 @@ public final class ModelPatcher {
 
                 // Only the human constructor has the player visual/dress path.
                 if ("(Lzombie/iso/IsoCell;Lzombie/characters/SurvivorDesc;III)V".equals(method.desc)) {
+                    AbstractInsnNode superCall = findLastCall(
+                        method, "zombie/characters/IsoLivingCharacter", "<init>",
+                        "(Lzombie/iso/IsoCell;FFF)V"
+                    );
+                    if (superCall != null) {
+                        insertMarkAfter(method, superCall, "playerSuper");
+                    }
+
                     for (AbstractInsnNode insn : method.instructions.toArray()) {
                         if (insn instanceof FieldInsnNode field
                             && field.getOpcode() == Opcodes.PUTFIELD
