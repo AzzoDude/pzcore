@@ -1,12 +1,15 @@
 package io.pzcore;
 
-import io.pzcore.patch.PatchRegistry;
+import io.pzcore.patch.PzCorePatches;
+import io.pzcore.patch.api.PatchFactory;
+import io.pzcore.patch.api.PatchRegistry;
 import java.lang.instrument.ClassFileTransformer;
 import java.security.ProtectionDomain;
 
-/** Routes classes to the patches declared by {@code @PzPatch}. */
+/** Routes classes to the class patches declared in {@link PatchRegistry}. */
 public final class GamePatchTransformer implements ClassFileTransformer {
-    private final PatchRegistry registry = PatchRegistry.load();
+    private final PatchRegistry registry =
+        PatchFactory.create(PzCorePatches.modules());
 
     @Override
     public byte[] transform(
@@ -23,10 +26,5 @@ public final class GamePatchTransformer implements ClassFileTransformer {
 
     public boolean isEarlyClass(String className) {
         return registry.isEarlyClass(className);
-    }
-
-    /** Class currently mapped to a manifest id, or null if disabled. */
-    public String className(String id) {
-        return registry.className(id);
     }
 }

@@ -193,16 +193,11 @@ public final class PzCoreAgent {
     }
 
     /**
-     * Current class internal name for a manifest id, falling back to the
-     * built-in default when the transformer is not installed yet.
+     * Class internal name for a manifest id. Class remapping is no longer
+     * supported, so the built-in target is the only value.
      */
     private static String manifestClass(String id, String fallback) {
-        GamePatchTransformer patchTransformer = transformer;
-        if (patchTransformer == null) {
-            return fallback;
-        }
-        String mapped = patchTransformer.className(id);
-        return mapped == null || mapped.isBlank() ? fallback : mapped;
+        return fallback;
     }
 
     /**

@@ -25,55 +25,38 @@ untouched.
 
 ### Patch manifest
 
-Each patcher method declares its own entry, so the class list lives next to
-the code that uses it:
+One file per patched game class, mirroring the decompiled package:
 
 ```java
-@PzPatch(
-    id = "chunk",
-    targets = "zombie.iso.IsoChunk",
-    early = true,
-    description = "Chunk cache read/write"
-)
-public static byte[] patchIsoChunk(byte[] classfileBuffer) { ... }
+package io.pzcore.patch.game.zombie.iso;
+
+public final class IsoChunkPatch extends ClassPatch {
+    public IsoChunkPatch() {
+        super("zombie/iso/IsoChunk", true, List.of(new ReadStep(), new WriteStep()));
+    }
+    // steps implement PatchStep and keep their old ids
+}
 ```
 
-At startup the agent scans its own classes for `@PzPatch` and builds one
-class-name lookup. There is no duplicated class list and no hardcoded dispatch
-table in the transformer. Targets accept either `zombie.iso.IsoChunk` or
-`zombie/iso/IsoChunk`; both normalize to the JVM form the transformer sees.
+Each class patch is a composite of `PatchStep`s. `PzCorePatches.modules()` is
+the explicit manifest: there is no jar scan, no annotation reflection and no
+runtime override file. The transformer builds an immutable
+`Map<internalName, ClassPatch>` and does one parse/write per class.
 
-To override without a rebuild, create
-`%USERPROFILE%\Zomboid\PzCore\patch.properties`:
+The transformer is built on the JDK 25 `java.lang.classfile` API. Stack map
+frames are computed by the JDK. ASM is no longer used.
 
-```properties
-# turn one patch off
-patch.model.enabled=false
-
-# follow a class if a game update renames or moves it
-patch.world.class=zombie.iso.IsoWorldRenamed
-
-# one patch, several classes
-patch.textureAsset.classes=zombie.core.textures.TextureIDAssetManager,zombie.core.textures.Other
-```
-
-Keys: `class`/`classes`, `enabled`, `early` (retransform if already loaded at
-agent start). Only ids declared by `@PzPatch` are accepted, so the file cannot
-inject code; unknown ids and keys log a warning. The effective set is logged
-once:
-
-```
-[PzCore] INFO  patches active=20 disabled=0 ids=19 userOverrides=false scanMs=45
-```
+`patch.properties` is removed. To disable a patch, remove its step from the
+class patch (or its class from the manifest) and rebuild.
 
 ## Repo layout
 
 ```
 crates/            Rust workspace (chunk cache, load service, sim, render, ABI)
-java/pzcore-agent  Java agent (ASM transformer + FFM bindings)
+java/pzcore-agent  Java agent (java.lang.classfile transformer + FFM bindings)
 mod/PzCore         PZ mod sources (mod.info, Lua prompt, install scripts)
 packaging/         Workshop metadata and preview
-tools/             build-workshop.ps1
+tools/             build-workshop.ps1, verify-patches.ps1
 ```
 
 ## Build

@@ -1,0 +1,338 @@
+package io.pzcore.patch.api;
+
+import java.lang.classfile.AccessFlags;
+import java.lang.classfile.ClassModel;
+import java.lang.classfile.ClassTransform;
+import java.lang.classfile.CodeBuilder;
+import java.lang.classfile.CodeElement;
+import java.lang.classfile.CodeTransform;
+import java.lang.classfile.MethodBuilder;
+import java.lang.classfile.MethodElement;
+import java.lang.classfile.MethodModel;
+import java.lang.classfile.MethodTransform;
+import java.lang.classfile.Opcode;
+import java.lang.classfile.instruction.ConstantInstruction;
+import java.lang.classfile.instruction.FieldInstruction;
+import java.lang.classfile.instruction.InvokeInstruction;
+import java.lang.constant.ClassDesc;
+import java.lang.constant.ConstantDesc;
+import java.lang.constant.MethodTypeDesc;
+import java.util.List;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
+
+/** Small, allocation-light helpers shared by every class patch. */
+public final class ClassfileSupport {
+    public static final int ACC_SYNCHRONIZED = 0x0020;
+
+    private ClassfileSupport() {}
+
+    public static ClassDesc cd(String internalName) {
+        return ClassDesc.ofInternalName(internalName);
+    }
+
+    public static MethodTypeDesc mt(String descriptor) {
+        return MethodTypeDesc.ofDescriptor(descriptor);
+    }
+
+    public static MethodModel method(ClassModel model, String name, String desc) {
+        for (MethodModel method : model.methods()) {
+            if (name.equals(method.methodName().stringValue())
+                && desc.equals(method.methodTypeSymbol().descriptorString())) {
+                return method;
+            }
+        }
+        return null;
+    }
+
+    public static boolean hasCall(MethodModel method, String owner, String name) {
+        if (method.code().isEmpty()) {
+            return false;
+        }
+        for (CodeElement element : method.code().get()) {
+            if (element instanceof InvokeInstruction call
+                && (owner == null || owner.equals(call.owner().asInternalName()))
+                && name.equals(call.name().stringValue())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static boolean hasCall(ClassModel model, String owner, String name) {
+        for (MethodModel method : model.methods()) {
+            if (hasCall(method, owner, name)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static void staticCall(
+        CodeBuilder builder, String owner, String name, String desc
+    ) {
+        builder.invokestatic(cd(owner), name, mt(desc));
+    }
+
+    public static void virtualCall(
+        CodeBuilder builder, String owner, String name, String desc
+    ) {
+        builder.invokevirtual(cd(owner), name, mt(desc));
+    }
+
+    public static void mark(CodeBuilder builder, String phase) {
+        builder.ldc(phase);
+        staticCall(builder, "io/pzcore/PzCoreLoadProfiler", "mark",
+            "(Ljava/lang/String;)V");
+    }
+
+    public static ClassTransform method(
+        String name, String desc, MethodTransform transform
+    ) {
+        return ClassTransform.transformingMethods(
+            method -> name.equals(method.methodName().stringValue())
+                && desc.equals(method.methodTypeSymbol().descriptorString()),
+            transform
+        );
+    }
+
+    public static ClassTransform methods(
+        Predicate<MethodModel> predicate, MethodTransform transform
+    ) {
+        return ClassTransform.transformingMethods(predicate, transform);
+    }
+
+    public static ClassTransform body(
+        String name, String desc, Consumer<CodeBuilder> emit
+    ) {
+        return method(name, desc, MethodTransform.transformingCode(replaceBody(emit)));
+    }
+
+    public static CodeTransform replaceBody(Consumer<CodeBuilder> emit) {
+        return new CodeTransform() {
+            private boolean written;
+
+            @Override
+            public void accept(CodeBuilder builder, CodeElement element) {
+                if (!written) {
+                    written = true;
+                    emit.accept(builder);
+                }
+            }
+        };
+    }
+
+    public static CodeTransform prepend(Consumer<CodeBuilder> emit) {
+        return new CodeTransform() {
+            private boolean written;
+
+            @Override
+            public void accept(CodeBuilder builder, CodeElement element) {
+                if (!written) {
+                    written = true;
+                    emit.accept(builder);
+                }
+                builder.with(element);
+            }
+        };
+    }
+
+    public static CodeTransform insertAfter(
+        Predicate<CodeElement> match, Consumer<CodeBuilder> emit
+    ) {
+        return new CodeTransform() {
+            private boolean done;
+
+            @Override
+            public void accept(CodeBuilder builder, CodeElement element) {
+                builder.with(element);
+                if (!done && match.test(element)) {
+                    done = true;
+                    emit.accept(builder);
+                }
+            }
+        };
+    }
+
+    public static CodeTransform insertBefore(
+        Predicate<CodeElement> match, Consumer<CodeBuilder> emit
+    ) {
+        return new CodeTransform() {
+            private boolean done;
+
+            @Override
+            public void accept(CodeBuilder builder, CodeElement element) {
+                if (!done && match.test(element)) {
+                    done = true;
+                    emit.accept(builder);
+                }
+                builder.with(element);
+            }
+        };
+    }
+
+    /** Inserts after the last element in the method that matches. */
+    public static CodeTransform insertAfterLast(
+        MethodModel method, Predicate<CodeElement> match,
+        Consumer<CodeBuilder> emit
+    ) {
+        CodeElement last = null;
+        if (method.code().isPresent()) {
+            for (CodeElement element : method.code().get()) {
+                if (match.test(element)) {
+                    last = element;
+                }
+            }
+        }
+        return last == null ? null : insertAfterElement(last, emit);
+    }
+
+    /** Inserts after one specific element instance. */
+    public static CodeTransform insertAfterElement(
+        CodeElement target, Consumer<CodeBuilder> emit
+    ) {
+        return new CodeTransform() {
+            private boolean done;
+
+            @Override
+            public void accept(CodeBuilder builder, CodeElement element) {
+                builder.with(element);
+                if (!done && element == target) {
+                    done = true;
+                    emit.accept(builder);
+                }
+            }
+        };
+    }
+
+    /** Inserts before every matching element, not just the first. */
+    public static CodeTransform insertBeforeAll(
+        Predicate<CodeElement> match, Consumer<CodeBuilder> emit
+    ) {
+        return new CodeTransform() {
+            @Override
+            public void accept(CodeBuilder builder, CodeElement element) {
+                if (match.test(element)) {
+                    emit.accept(builder);
+                }
+                builder.with(element);
+            }
+        };
+    }
+
+    /** Inserts after the second predicate that follows the first. */
+    public static CodeTransform insertAfterSequence(
+        Predicate<CodeElement> first, Predicate<CodeElement> second,
+        Consumer<CodeBuilder> emit
+    ) {
+        return new CodeTransform() {
+            private boolean seenFirst;
+            private boolean done;
+
+            @Override
+            public void accept(CodeBuilder builder, CodeElement element) {
+                builder.with(element);
+                if (done) {
+                    return;
+                }
+                if (!seenFirst && first.test(element)) {
+                    seenFirst = true;
+                } else if (seenFirst && second.test(element)) {
+                    done = true;
+                    emit.accept(builder);
+                }
+            }
+        };
+    }
+
+    public static CodeTransform replaceConstant(
+        ConstantDesc value, Consumer<CodeBuilder> emit
+    ) {
+        return new CodeTransform() {
+            @Override
+            public void accept(CodeBuilder builder, CodeElement element) {
+                if (element instanceof ConstantInstruction constant
+                    && value.equals(constant.constantValue())) {
+                    emit.accept(builder);
+                } else {
+                    builder.with(element);
+                }
+            }
+        };
+    }
+
+    public static CodeTransform replaceCall(
+        Predicate<InvokeInstruction> match, Consumer<CodeBuilder> emit
+    ) {
+        return new CodeTransform() {
+            @Override
+            public void accept(CodeBuilder builder, CodeElement element) {
+                if (element instanceof InvokeInstruction call && match.test(call)) {
+                    emit.accept(builder);
+                } else {
+                    builder.with(element);
+                }
+            }
+        };
+    }
+
+    public static Predicate<CodeElement> putField(String name) {
+        return element -> element instanceof FieldInstruction field
+            && field.opcode() == Opcode.PUTFIELD
+            && name.equals(field.name().stringValue());
+    }
+
+    public static Predicate<CodeElement> call(String owner, String name) {
+        return element -> element instanceof InvokeInstruction call
+            && (owner == null || owner.equals(call.owner().asInternalName()))
+            && name.equals(call.name().stringValue());
+    }
+
+    public static MethodTransform synchronize() {
+        return new MethodTransform() {
+            @Override
+            public void accept(MethodBuilder builder, MethodElement element) {
+                if (element instanceof AccessFlags flags) {
+                    int value = flags.flagsMask();
+                    if ((value & ACC_SYNCHRONIZED) == 0) {
+                        builder.withFlags(value | ACC_SYNCHRONIZED);
+                    } else {
+                        builder.with(flags);
+                    }
+                } else {
+                    builder.with(element);
+                }
+            }
+        };
+    }
+
+    public static ClassTransform addField(
+        String name, ClassDesc type, int flags
+    ) {
+        return ClassTransform.endHandler(
+            builder -> builder.withField(name, type, flags)
+        );
+    }
+
+    public static ClassTransform addMethod(
+        String name, String desc, int flags, Consumer<CodeBuilder> emit
+    ) {
+        return ClassTransform.endHandler(
+            builder -> builder.withMethodBody(name, mt(desc), flags, emit)
+        );
+    }
+
+    public static void newObject(CodeBuilder builder, String owner) {
+        builder.new_(cd(owner));
+        builder.dup();
+    }
+
+    public static void construct(CodeBuilder builder, String owner, String desc) {
+        builder.invokespecial(cd(owner), "<init>", mt(desc));
+    }
+
+    public static List<CodeElement> elements(MethodModel method) {
+        return method.code().map(code -> code.elementList())
+            .orElse(List.of());
+    }
+}
