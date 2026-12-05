@@ -49,6 +49,10 @@ public final class PzCoreTileJit {
             + "{ match: \"zombie/Lua/Event.trigger\","
             + " c1: { inline: \"-*.*\" }, c2: { inline: \"-*.*\" } },"
             + "{ match: \"zombie/Lua/LuaEventManager.triggerEvent\","
+            + " c1: { inline: \"-*.*\" }, c2: { inline: \"-*.*\" } },"
+            + "{ match: \"se/krka/kahlua/vm/KahluaThread.call\","
+            + " c1: { inline: \"-*.*\" }, c2: { inline: \"-*.*\" } },"
+            + "{ match: \"se/krka/kahlua/vm/KahluaThread.callJava\","
             + " c1: { inline: \"-*.*\" }, c2: { inline: \"-*.*\" } }]";
 
     private PzCoreTileJit() {}

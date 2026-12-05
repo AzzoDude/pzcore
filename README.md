@@ -159,6 +159,8 @@ Per-feature switches:
 | `pzcore.metacache.disabled` | `false` | Disable the persistent meta-grid cache |
 | `pzcore.metacache.keep` | `0` | Max saves that keep a meta cache; `0` keeps all existing saves |
 | `pzcore.asset.threads` | auto (cap 12) | File/image asset-pool threads; raise to test a cold `assetWait` |
+| `pzcore.luawarm` | `true` | Run a small Lua loop at the menu so the Kahlua interpreter is JIT-compiled before the first save load |
+| `pzcore.classwarm` | `true` | Class-load the save/load path at the menu (no static initialisers) |
 | `pzcore.async.itempicker` | `true` | Off-thread loot-table parse |
 | `pzcore.async.collision` | `true` | Overlapped `MapCollisionData.init` |
 | `pzcore.load.disabled` | `false` | Native map/media prefetch |

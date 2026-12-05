@@ -297,6 +297,54 @@ public final class StartupPatcher {
     }
 
     @PzPatch(
+        id = "menuLuaWarm",
+        targets = "zombie/gameStates/MainScreenState",
+        description = "Warm the Lua interpreter while the menu is up"
+    )
+    public static byte[] patchMenuLuaWarm(byte[] classfileBuffer) {
+        try {
+            ClassReader reader = new ClassReader(classfileBuffer);
+            ClassNode node = new ClassNode();
+            reader.accept(node, 0);
+
+            MethodNode update = null;
+            for (MethodNode method : node.methods) {
+                if ("update".equals(method.name)) {
+                    update = method;
+                    break;
+                }
+            }
+            if (update == null) {
+                return null;
+            }
+
+            for (AbstractInsnNode insn : update.instructions.toArray()) {
+                if (insn instanceof MethodInsnNode call
+                    && "io/pzcore/PzCoreLuaWarm".equals(call.owner)
+                    && "tick".equals(call.name)) {
+                    return null;
+                }
+            }
+
+            update.instructions.insert(new MethodInsnNode(
+                Opcodes.INVOKESTATIC,
+                "io/pzcore/PzCoreLuaWarm",
+                "tick",
+                "()V",
+                false
+            ));
+
+            ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
+            node.accept(writer);
+            PzCoreLog.info("patched MainScreenState: lua warm");
+            return writer.toByteArray();
+        } catch (Throwable t) {
+            PzCoreLog.warn("menu lua warm patch failed: " + t);
+            return null;
+        }
+    }
+
+    @PzPatch(
         id = "playerDb",
         targets = "zombie/savefile/PlayerDB",
         early = true,
