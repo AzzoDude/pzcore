@@ -106,8 +106,9 @@ When the mod is enabled without the agent, the main menu shows the exact
 installer folder. Project Zomboid's Lua sandbox cannot launch local files
 (`openUrl` only allows four https domains and `showFolderInDesktop` rejects
 mod callers), so run `Run-PzCore-Setup.cmd` from that folder once. It waits
-for the game to close, copies the agent, patches `ProjectZomboid64.json`
-(backup kept), then restarts the game through Steam.
+for the game to close, copies the agent and a small guard, adds a Startup
+entry, applies `ProjectZomboid64.json`, then restarts the game through
+Steam.
 
 Manual fallback (applies immediately, restart afterwards):
 
@@ -115,13 +116,36 @@ Manual fallback (applies immediately, restart afterwards):
 powershell -ExecutionPolicy Bypass -File Install-PzCore.ps1
 ```
 
-The installer copies the jar to `%USERPROFILE%\Zomboid\PzCore\` and adds the
-agent (with a JSON backup). It leaves the game's JVM arguments alone; a large
-heap such as `-Xmx8g` helps big mod lists but is set manually because a game
-update rewrites `ProjectZomboid64.json`. (CDS/AOT archiving is not used: it is
-unsupported together with a Java agent.)
+From then on the in-game mod toggle drives the launcher:
 
-`Uninstall-PzCore.ps1` removes the agent and the status files.
+| Mod state | Next restart |
+| --- | --- |
+| PzCore enabled | `-javaagent`, `--enable-native-access` and the configured heap are added |
+| PzCore disabled | the agent and native-access arguments are removed and the original `-Xmx`/`-Xms` values are restored |
+
+The guard (`Zomboid\PzCore\PzCore-Guard.ps1`) runs hidden at logon and checks
+`Zomboid\mods\default.txt` every two seconds. It only rewrites the launcher
+when something changed, so a game update that resets `ProjectZomboid64.json`
+is repaired automatically.
+
+### RAM / heap
+
+Do not edit the heap in `ProjectZomboid64.json`. Put it in
+`%USERPROFILE%\Zomboid\PzCore\config.ini`:
+
+```ini
+ram=8g
+xms=4g
+```
+
+`ram` replaces the game's `-Xmx` only while PzCore is enabled, and the
+original value is restored when the mod is turned off. Leave a value empty to
+keep the game default. The file is created by the installer and only read
+while the mod is enabled. (CDS/AOT archiving is not used: it is unsupported
+together with a Java agent.)
+
+`Uninstall-PzCore.ps1` stops the guard, restores the launcher and removes the
+status files (`-RemoveAgent` also deletes `Zomboid\PzCore`).
 
 The agent writes `%USERPROFILE%\Zomboid\mod_storage\PzCore\agent-state.txt`
 while it runs. The Lua reads that marker to decide whether to prompt.

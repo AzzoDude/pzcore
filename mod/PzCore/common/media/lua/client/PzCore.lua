@@ -4,6 +4,11 @@
 -- only shows a dialog when the agent is not attached and hands the installer
 -- to Windows; all file changes happen in Install-PzCore.ps1 after the game
 -- exits.
+--
+-- After the one-time setup, PzCore-Guard watches the in-game mod toggle:
+-- enabling the mod adds the launcher arguments, disabling it restores the
+-- original ProjectZomboid64.json. Heap size is read from
+-- Zomboid/PzCore/config.ini.
 
 require "ISUI/ISPanel"
 require "ISUI/ISButton"
@@ -246,6 +251,10 @@ function PzCore:checkSetup()
             "2. Run Run-PzCore-Setup.cmd",
             "3. It waits for Project Zomboid to close, installs the agent,",
             "   then restarts the game automatically.",
+            "",
+            "After that, turning the mod off restores the original launcher",
+            "on the next restart; turning it on applies the agent again.",
+            "Heap size is set in Zomboid\\PzCore\\config.ini (ram=8g).",
             "",
             "Project Zomboid's Lua sandbox does not allow the mod to run",
             "a local .cmd, so this one step must be started by you.",

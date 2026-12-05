@@ -1,9 +1,10 @@
 @echo off
 setlocal
 rem
-rem Launched by the PzCore Lua prompt. It copies the installer and the agent
-rem to a stable per-user folder, then applies the setup after Project Zomboid
-rem exits. This file itself can be replaced by a Steam update, hence the copy.
+rem Launched by the PzCore Lua prompt. It copies the installer, the guard and
+rem the agent to a stable per-user folder, then applies the setup after Project
+rem Zomboid exits. This file itself can be replaced by a Steam update, hence
+rem the copy.
 rem
 
 set "HERE=%~dp0"
@@ -14,10 +15,13 @@ if errorlevel 1 goto fail
 
 if not exist "%HERE%pzcore-agent.jar" goto fail
 if not exist "%HERE%Install-PzCore.ps1" goto fail
+if not exist "%HERE%PzCore-Guard.ps1" goto fail
 
 copy /Y "%HERE%pzcore-agent.jar" "%DEST%\pzcore-agent.jar" >nul
 if errorlevel 1 goto fail
-copy /Y "%HERE%Install-PzCore.ps1" "%DEST%\Install-PzCore.ps1" >nul
+copy /Y "%HERE%\Install-PzCore.ps1" "%DEST%\Install-PzCore.ps1" >nul
+if errorlevel 1 goto fail
+copy /Y "%HERE%\PzCore-Guard.ps1" "%DEST%\PzCore-Guard.ps1" >nul
 if errorlevel 1 goto fail
 
 powershell -NoProfile -ExecutionPolicy Bypass -File "%DEST%\Install-PzCore.ps1" -AgentJar "%DEST%\pzcore-agent.jar" -WaitForExit -Relaunch
@@ -27,7 +31,8 @@ exit /b 0
 
 :fail
 echo.
-echo [PzCore] Could not find pzcore-agent.jar or Install-PzCore.ps1 next to this file.
+echo [PzCore] Could not find pzcore-agent.jar, Install-PzCore.ps1 or
+echo [PzCore] PzCore-Guard.ps1 next to this file.
 echo [PzCore] Re-subscribe or reinstall the PzCore Workshop item.
 pause
 exit /b 1
