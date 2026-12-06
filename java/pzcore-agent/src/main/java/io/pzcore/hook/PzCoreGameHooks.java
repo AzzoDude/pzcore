@@ -91,4 +91,71 @@ public final class PzCoreGameHooks {
         lastVehicleZoneTail = null;
         skippedVehicleChecks = 0;
     }
+
+    /**
+     * Faithful O(n) replacement for IsoMetaGrid.checkVehiclesZones() (stock is O(n^2)
+     * and calls ArrayList.remove() in the middle). Duplicates are identified by identical
+     * bounds (x,y,w,h), same as stock. Keeps the first occurrence, removes later ones.
+     */
+    @SuppressWarnings("unchecked")
+    public static void checkVehiclesZonesFast(Object grid) {
+        try {
+            if (vehicleZonesField == null) {
+                vehicleZonesField = grid.getClass().getDeclaredField("vehiclesZones");
+                vehicleZonesField.setAccessible(true);
+            }
+            Object value = vehicleZonesField.get(grid);
+            if (!(value instanceof List<?> raw)) {
+                return;
+            }
+            List<Object> zones = (List<Object>) raw;
+            int n = zones.size();
+            if (n < 2) return;
+
+            // DOD-ish: parallel primitive arrays, no per-zone objects.
+            int[] xs = new int[n];
+            int[] ys = new int[n];
+            int[] ws = new int[n];
+            int[] hs = new int[n];
+            for (int i = 0; i < n; i++) {
+                Object z = zones.get(i);
+                xs[i] = getInt(z, "x");
+                ys[i] = getInt(z, "y");
+                ws[i] = getInt(z, "w");
+                hs[i] = getInt(z, "h");
+            }
+
+            boolean[] remove = new boolean[n];
+            int removeCount = 0;
+            for (int i = 0; i < n; i++) {
+                if (remove[i]) continue;
+                int x = xs[i], y = ys[i], w = ws[i], h = hs[i];
+                for (int j = i + 1; j < n; j++) {
+                    if (!remove[j] && xs[j] == x && ys[j] == y && ws[j] == w && hs[j] == h) {
+                        remove[j] = true;
+                        removeCount++;
+                    }
+                }
+            }
+            if (removeCount == 0) return;
+
+            int write = 0;
+            for (int i = 0; i < n; i++) {
+                if (!remove[i]) {
+                    if (write != i) zones.set(write, zones.get(i));
+                    write++;
+                }
+            }
+            for (int i = n - 1; i >= write; i--) {
+                zones.remove(i);
+            }
+        } catch (Throwable t) {
+            PzCoreLog.warn("vehicle zone fast check failed: " + t);
+        }
+    }
+
+    private static int getInt(Object obj, String field) throws Exception {
+        Field f = obj.getClass().getField(field); // Zone fields are public
+        return f.getInt(obj);
+    }
 }

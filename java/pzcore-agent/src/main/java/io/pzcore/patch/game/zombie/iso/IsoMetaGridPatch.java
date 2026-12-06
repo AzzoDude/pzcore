@@ -35,7 +35,31 @@ public final class IsoMetaGridPatch extends ClassPatch {
     private static final String META_GRID = "io/pzcore/meta/PzCoreMetaGrid";
 
     public IsoMetaGridPatch() {
-        super(TARGET, false, List.of(new Step()));
+        super(TARGET, false, List.of(new Step(), new VehicleZoneStep()));
+    }
+
+    private static final class VehicleZoneStep implements PatchStep {
+        @Override
+        public String id() {
+            return "vehicleZoneFast";
+        }
+
+        @Override
+        public ClassTransform transform(PatchContext context, ClassModel model) {
+            var method = ClassfileSupport.method(model, "checkVehiclesZones", "()V");
+            if (method == null || ClassfileSupport.hasCall(method, "io/pzcore/hook/PzCoreGameHooks", "checkVehiclesZonesFast")) {
+                return null;
+            }
+            return ClassfileSupport.method(
+                "checkVehiclesZones", "()V",
+                MethodTransform.transformingCode(ClassfileSupport.replaceBody(builder -> {
+                    builder.aload(0);
+                    ClassfileSupport.staticCall(builder, "io/pzcore/hook/PzCoreGameHooks",
+                        "checkVehiclesZonesFast", "(Ljava/lang/Object;)V");
+                    builder.return_();
+                }))
+            );
+        }
     }
 
     private static final class Step implements PatchStep {
