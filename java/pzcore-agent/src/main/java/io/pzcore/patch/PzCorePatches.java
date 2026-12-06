@@ -5,6 +5,7 @@ import io.pzcore.patch.game.zombie.characters.IsoGameCharacterPatch;
 import io.pzcore.patch.game.zombie.characters.IsoPlayerPatch;
 import io.pzcore.patch.game.zombie.characters.action.ActionGroupPatch;
 import io.pzcore.patch.game.zombie.core.skinnedmodel.advancedanimation.AdvancedAnimatorPatch;
+import io.pzcore.patch.game.zombie.core.skinnedmodel.ModelManagerPatch;
 import io.pzcore.patch.game.zombie.core.skinnedmodel.advancedanimation.AnimationSetPatch;
 import io.pzcore.patch.game.zombie.core.skinnedmodel.model.ModelPatch;
 import io.pzcore.patch.game.zombie.core.textures.TextureIDAssetManagerPatch;
@@ -24,6 +25,7 @@ import io.pzcore.patch.game.zombie.Lua.LuaEventManagerPatch;
 import io.pzcore.patch.game.zombie.Lua.LuaManagerPatch;
 import io.pzcore.patch.game.zombie.ZomboidFileSystemPatch;
 import io.pzcore.patch.game.zombie.modding.ActiveModsPatch;
+import io.pzcore.patch.game.zombie.network.GameServerPatch;
 import io.pzcore.patch.game.zombie.savefile.PlayerDBPatch;
 import java.util.List;
 
@@ -40,6 +42,7 @@ public final class PzCorePatches {
                 new ActionGroupPatch(),
                 new AnimationSetPatch(),
                 new AdvancedAnimatorPatch(),
+                new ModelManagerPatch(),
                 new IsoMovingObjectPatch(),
                 new IsoGameCharacterPatch(),
                 new IsoPlayerPatch(),
@@ -58,6 +61,7 @@ public final class PzCorePatches {
                 new ZomboidFileSystemPatch()
             ),
             () -> List.of(
+                new GameServerPatch(),
                 new GameLoadingStatePatch(),
                 new GameLoadingStateInner1Patch(),
                 new IsoCellPatch(),

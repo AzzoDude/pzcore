@@ -87,6 +87,7 @@ public final class PzCoreLuaBytecode {
 
     private static volatile Path dir;
     private static volatile Method loadReader;
+    private static volatile boolean originSupported;
     private static volatile Method loadByteCode;
     private static volatile Field closurePrototype;
     private static volatile Field protoOrigin;
@@ -105,7 +106,9 @@ public final class PzCoreLuaBytecode {
 
     /**
      * Drop-in replacement for
-     * {@code LuaCompiler.loadis(Reader, String, KahluaTable, ChunkOrigin)}.
+     * {@code LuaCompiler.loadis(Reader, String, KahluaTable[, ChunkOrigin])}.
+     * The four argument form is used on 42.23+, the three argument form on
+     * 42.22.x; callers pass {@code null} for the missing origin.
      *
      * Declared with Object parameters so the agent does not need the game jar at
      * compile time; the transformer inserts a CHECKCAST back to LuaClosure.
@@ -155,7 +158,11 @@ public final class PzCoreLuaBytecode {
     ) throws IOException {
         try {
             initReflection();
-            return loadReader.invoke(null, reader, chunkName, env, origin);
+            if (originSupported) {
+                return loadReader.invoke(null, reader, chunkName, env, origin);
+            }
+            // 42.22.x and older compile without a ChunkOrigin parameter.
+            return loadReader.invoke(null, reader, chunkName, env);
         } catch (Throwable t) {
             Throwable cause = t.getCause() != null ? t.getCause() : t;
             if (cause instanceof IOException io) {
@@ -382,7 +389,7 @@ public final class PzCoreLuaBytecode {
      * at the defining file.
      */
     private static void applyOrigin(Object closure, Object origin) {
-        if (closure == null || origin == null) {
+        if (closure == null || origin == null || protoOrigin == null) {
             return;
         }
 
@@ -427,19 +434,41 @@ public final class PzCoreLuaBytecode {
         Class<?> table = Class.forName(
             "se.krka.kahlua.vm.KahluaTable", false, loader
         );
-        Class<?> chunkOrigin = Class.forName(
-            "se.krka.kahlua.vm.ChunkOrigin", false, loader
-        );
 
-        loadReader = compiler.getMethod(
-            "loadis", Reader.class, String.class, table, chunkOrigin
-        );
+        // PZ 42.23+ added ChunkOrigin to LuaCompiler.loadis. Older builds
+        // (e.g. the 42.22.x dedicated server) only expose the three argument
+        // overload. Detect whichever the running game has.
+        Method readerMethod;
+        Field originField = null;
+        boolean withOrigin = false;
+        try {
+            Class<?> chunkOrigin = Class.forName(
+                "se.krka.kahlua.vm.ChunkOrigin", false, loader
+            );
+            readerMethod = compiler.getMethod(
+                "loadis", Reader.class, String.class, table, chunkOrigin
+            );
+            withOrigin = true;
+            try {
+                originField = prototype.getField("origin");
+            } catch (NoSuchFieldException ignored) {
+                // Compiler still takes an origin but Prototype does not store
+                // it; attribution is simply not restored.
+            }
+        } catch (ClassNotFoundException | NoSuchMethodException e) {
+            readerMethod = compiler.getMethod(
+                "loadis", Reader.class, String.class, table
+            );
+        }
+
+        loadReader = readerMethod;
+        originSupported = withOrigin;
+        protoOrigin = originField;
         loadByteCode = prototype.getMethod(
             "loadByteCode", java.io.InputStream.class, table
         );
 
         closurePrototype = closure.getField("prototype");
-        protoOrigin = prototype.getField("origin");
         protoPrototypes = prototype.getField("prototypes");
         protoName = prototype.getField("name");
         protoNumUpvalues = prototype.getField("numUpvalues");
@@ -562,13 +591,17 @@ public final class PzCoreLuaBytecode {
     private static void maybeLog() {
         long count = LOOKUPS.incrementAndGet();
         if (count == 1 || count % 2000 == 0) {
-            PzCoreLog.info(
-                "lua cache lookups=" + count
-                    + " hits=" + HITS.get()
-                    + " misses=" + MISSES.get()
-                    + " wrote=" + WRITES.get()
-                    + " srcCharsSaved=" + CHARS_SAVED.get()
-            );
+            logStats();
         }
+    }
+
+    public static void logStats() {
+        PzCoreLog.info(
+            "lua cache lookups=" + LOOKUPS.get()
+                + " hits=" + HITS.get()
+                + " misses=" + MISSES.get()
+                + " wrote=" + WRITES.get()
+                + " srcCharsSaved=" + CHARS_SAVED.get()
+        );
     }
 }

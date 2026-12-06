@@ -185,8 +185,22 @@ Per-feature switches:
 | `pzcore.native.path` | auto | Load a specific native DLL |
 | `pzcore.metagrid.threads` | `16` | Meta-grid loader threads; set `8` to disable the patch |
 | `pzcore.modcontrol` | `on` | Follow the in-game mod list: if PzCore is not in `mods/default.txt` or the latest save's `mods.txt`, the agent stays inert; `off` always enables it |
+| `pzcore.upnp.timeoutMs` | `1000` | Bound the dedicated server's synchronous UPnP discovery; `0` restores stock (up to ~11 s when no gateway answers) |
+| `pzcore.anim.clips.server` | `false` | Set `true` to load the base game animation clips on a dedicated server (stock behaviour). Default skips them as render-only data |
+| `pzcore.anim.server` | `false` | Set `true` to warm the player animation set on a dedicated server |
 
 Any of them can be added to `vmArgs` as `-Dproperty=value`.
+
+### Dedicated server
+
+A dedicated server never renders a skinned mesh, but stock `ModelManager.create`
+imports every base game animation clip (~500 MB, ~2,200 files) and the boot
+waits for it. PzCore keeps the three clips the body models declare as
+dependencies (`bob/bob_idle`, `bob/bob_walk`, `bob/bob_run`) and skips the
+remaining base game clips; mod clips are always loaded. `AnimationPlayer.play`
+treats a missing clip as a no-op, so the server's animation state machine still
+runs. This is the largest single server win (about 8 s in testing). Set
+`-Dpzcore.anim.clips.server=true` to restore stock behaviour.
 
 ## Mod and Lua updates
 

@@ -32,10 +32,19 @@ public final class LauncherSync {
     private final Path legacyState = pzcoreDir.resolve("guard-state.txt");
     private final Path modsList = zomboidDir.resolve("mods").resolve("default.txt");
     private final Path defaultAgentJar = pzcoreDir.resolve("pzcore-agent.jar");
+    private final Path gameDirOverride;
+
+    public LauncherSync() { this(null); }
+    public LauncherSync(Path gameDirOverride) { this.gameDirOverride = gameDirOverride; }
 
     public static void main(String[] args) throws Exception {
         String cmd = args.length == 0 ? "apply" : args[0].trim().toLowerCase();
-        LauncherSync s = new LauncherSync();
+        Path gameDir = null;
+        for (int i = 1; i < args.length; i++) {
+            if ("--game-dir".equals(args[i]) && i + 1 < args.length) { gameDir = Path.of(args[++i]); }
+            else if (args[i].startsWith("--game-dir=")) { gameDir = Path.of(args[i].substring("--game-dir=".length())); }
+        }
+        LauncherSync s = new LauncherSync(gameDir);
         switch (cmd) {
             case "apply" -> { s.sync(false); System.out.println("[PzCore] apply done"); }
             case "disable" -> { s.sync(true); System.out.println("[PzCore] disable done"); }
@@ -44,7 +53,7 @@ public final class LauncherSync {
             case "install-guard" -> s.installGuard();
             case "uninstall-guard" -> s.uninstallGuard();
             default -> {
-                System.err.println("Usage: LauncherSync [apply|disable|status|guard|install-guard|uninstall-guard]");
+                System.err.println("Usage: LauncherSync [apply|disable|status|guard|install-guard|uninstall-guard] [--game-dir <path>]");
                 System.exit(2);
             }
         }
@@ -109,7 +118,7 @@ public final class LauncherSync {
         Path jsonPath = game.resolve("ProjectZomboid64.json");
         if (!Files.exists(jsonPath)) { log("missing " + jsonPath); return; }
 
-        boolean enabled = !forceDisabled && isModEnabled();
+        boolean enabled = !forceDisabled && (isModEnabled() || isServerTarget(jsonPath));
         Map<String, String> cfg = loadConfig();
         State state = loadState();
         String desiredXmx = heapArg("Xmx", cfg.getOrDefault("ram", ""));
@@ -206,7 +215,36 @@ public final class LauncherSync {
             log("launcher updated enabled=" + enabled + " ram=" + cfg.getOrDefault("ram", "") + " xms=" + cfg.getOrDefault("xms", ""));
         }
 
+        patchServerBat(game.resolve("StartServer64.bat"), enabled);
+        patchServerBat(game.resolve("StartServer64_nosteam.bat"), enabled);
         saveState(state);
+    }
+
+    private void patchServerBat(Path bat, boolean enabled) {
+        if (!Files.exists(bat)) return;
+        try {
+            String text = Files.readString(bat, StandardCharsets.UTF_8);
+            String orig = text;
+            // remove previous pzcore agent/native-access args
+            text = text.replaceAll("\\s+-javaagent:[^\\s\"]*pzcore-agent\\.jar", "");
+            text = text.replaceAll("\\s+--enable-native-access=ALL-UNNAMED", "");
+            if (enabled && Files.exists(defaultAgentJar)) {
+                String args = " -javaagent:" + defaultAgentJar.toAbsolutePath().toString().replace('\\','/') + " --enable-native-access=ALL-UNNAMED";
+                if (text.contains("-cp %PZ_CLASSPATH%")) {
+                    text = text.replace("-cp %PZ_CLASSPATH%", args + " -cp %PZ_CLASSPATH%");
+                } else if (text.contains("-cp %PZ_CLASSPATH%".toLowerCase())) {
+                    // unlikely
+                }
+            }
+            if (!text.equals(orig)) {
+                Path backup = bat.resolveSibling(bat.getFileName().toString() + ".pzcore-backup");
+                if (!Files.exists(backup)) Files.copy(bat, backup);
+                atomicWrite(bat, text);
+                log("patched server bat: " + bat.getFileName());
+            }
+        } catch (Throwable t) {
+            log("bat patch failed (" + bat.getFileName() + "): " + t);
+        }
     }
 
     private Map<String, String> loadConfig() throws IOException {
@@ -306,12 +344,25 @@ public final class LauncherSync {
         return Pattern.compile("(?i)(^|[^A-Za-z0-9_])PzCore([^A-Za-z0-9_]|$)").matcher(text).find();
     }
 
+    private boolean isServerTarget(Path jsonPath) {
+        try {
+            String p = jsonPath.toAbsolutePath().toString().toLowerCase();
+            if (p.contains("dedicated server")) return true;
+            String text = Files.readString(jsonPath, StandardCharsets.UTF_8);
+            return text.contains("zombie/network/GameServer") || text.contains("zombie.network.GameServer");
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
     private Path findGameDir() {
+        if (gameDirOverride != null) {
+            Path p = gameDirOverride.toAbsolutePath().normalize();
+            return Files.exists(p.resolve("ProjectZomboid64.json")) ? p : p; // return anyway; sync() will report missing
+        }
         List<Path> candidates = new ArrayList<>();
         candidates.add(Path.of("C:/Program Files (x86)/Steam/steamapps/common/ProjectZomboid"));
-        // Steam libraryfolders.vdf best-effort
-        Path steam = home.resolve("AppData/Local/Steam"); // not always; try common
-        // Try to parse libraryfolders.vdf from common locations
+        candidates.add(Path.of("C:/Program Files (x86)/Steam/steamapps/common/Project Zomboid Dedicated Server"));
         List<Path> vdfs = List.of(
             Path.of("C:/Program Files (x86)/Steam/steamapps/libraryfolders.vdf"),
             home.resolve("AppData/Local/Steam/steamapps/libraryfolders.vdf")
@@ -324,6 +375,7 @@ public final class LauncherSync {
                 while (m.find()) {
                     String lib = m.group(1).replace("\\\\", "\\");
                     candidates.add(Path.of(lib, "steamapps/common/ProjectZomboid"));
+                    candidates.add(Path.of(lib, "steamapps/common/Project Zomboid Dedicated Server"));
                 }
             } catch (Exception ignored) { }
         }

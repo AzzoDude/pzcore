@@ -33,8 +33,28 @@ public final class PzCoreModState {
 
     private PzCoreModState() {}
 
+    public static boolean isServerMode() {
+        if ("server".equalsIgnoreCase(System.getProperty("pzcore.mode", ""))) return true;
+        if ("client".equalsIgnoreCase(System.getProperty("pzcore.mode", ""))) return false;
+        if (Boolean.getBoolean("java.awt.headless")) return true;
+        // Dedicated server launch usually has these properties / main class context.
+        if (System.getProperty("zomboid.server") != null) return true;
+        try {
+            Class.forName("zombie.network.GameServer", false, ClassLoader.getSystemClassLoader());
+            String cmd = System.getProperty("sun.java.command", "").toLowerCase();
+            if (cmd.contains("gameserver") || cmd.contains("server")) return true;
+        } catch (Throwable ignored) { }
+        return false;
+    }
+
     public static boolean isEnabled() {
         if ("off".equals(System.getProperty("pzcore.modcontrol"))) {
+            return true;
+        }
+        // Dedicated server / headless runs do not use the client mod toggle files.
+        // Enable by default there (use -Dpzcore.enabled=false for a hard kill switch).
+        if (isServerMode()) {
+            PzCoreLog.info("mod state: server/headless mode detected; enabling PzCore");
             return true;
         }
 

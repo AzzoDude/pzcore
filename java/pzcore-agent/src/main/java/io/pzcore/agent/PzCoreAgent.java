@@ -61,6 +61,19 @@ public final class PzCoreAgent {
         // racing a short logo/menu window.
         startLoadPrefetch();
 
+        // Dedicated server has no main menu/logo states, so trigger warmups here.
+        if (PzCoreModState.isServerMode()) {
+            try { io.pzcore.meta.PzCoreMetaCache.preloadAsync(); } catch (Throwable ignored) {}
+            try { io.pzcore.cache.PzCoreTileCache.prereadAsync(); } catch (Throwable ignored) {}
+            // The player animation set is only parsed when a player joins; on a
+            // server, parsing it at boot just steals I/O from the asset phase.
+            if (!Boolean.getBoolean("pzcore.anim.server")) {
+                try { io.pzcore.warm.PzCoreAnimationWarm.warmAsync(); } catch (Throwable ignored) {}
+            }
+            try { io.pzcore.warm.PzCoreClassWarm.warmAsync(); } catch (Throwable ignored) {}
+            PzCoreLog.info("server warmups started");
+        }
+
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             try {
                 long[] cache = PzCoreFFI.chunkCacheStats();
@@ -76,6 +89,7 @@ public final class PzCoreAgent {
             } catch (Throwable ignored) {
                 // Diagnostics only.
             }
+            try { io.pzcore.cache.PzCoreLuaBytecode.logStats(); } catch (Throwable ignored) {}
         }, "pzcore-summary"));
 
         try {
