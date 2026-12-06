@@ -121,19 +121,35 @@ public final class PzCoreAnimationWarm {
     private static void warm() {
         long start = System.nanoTime();
         try {
-            Class<?> set = Class.forName(
-                "zombie.core.skinnedmodel.advancedanimation.AnimationSet"
-            );
-            Method get = set.getMethod(
-                "GetAnimationSet", String.class, boolean.class
-            );
-            get.invoke(null, "player", false);
-            PzCoreLog.info(
-                "animation warm player ms="
-                    + ((System.nanoTime() - start) / 1_000_000L)
-            );
-        } catch (Throwable t) {
-            PzCoreLog.warn("animation warm failed: " + t);
+            for (int attempt = 1; attempt <= 2; attempt++) {
+                try {
+                    Class<?> set = Class.forName(
+                        "zombie.core.skinnedmodel.advancedanimation.AnimationSet"
+                    );
+                    Method get = set.getMethod(
+                        "GetAnimationSet", String.class, boolean.class
+                    );
+                    get.invoke(null, "player", false);
+                    PzCoreLog.info(
+                        "animation warm player ms="
+                            + ((System.nanoTime() - start) / 1_000_000L)
+                            + (attempt > 1 ? " (retry)" : "")
+                    );
+                    return;
+                } catch (Throwable t) {
+                    Throwable c = t;
+                    while (c.getCause() != null && c.getCause() != c) c = c.getCause();
+                    if (attempt < 2) {
+                        PzCoreLog.warn("animation warm attempt " + attempt + " failed: " + c + " (retrying)");
+                        try { Thread.sleep(2000L); } catch (InterruptedException ie) {
+                            Thread.currentThread().interrupt();
+                            return;
+                        }
+                    } else {
+                        PzCoreLog.warn("animation warm failed: " + t + " cause=" + c);
+                    }
+                }
+            }
         } finally {
             // IngameState.exit calls AnimationSet.Reset(), so a return to the
             // menu must warm again or the next load re-parses the set.

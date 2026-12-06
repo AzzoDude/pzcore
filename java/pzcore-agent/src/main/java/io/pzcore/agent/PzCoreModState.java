@@ -36,14 +36,22 @@ public final class PzCoreModState {
     public static boolean isServerMode() {
         if ("server".equalsIgnoreCase(System.getProperty("pzcore.mode", ""))) return true;
         if ("client".equalsIgnoreCase(System.getProperty("pzcore.mode", ""))) return false;
-        if (Boolean.getBoolean("java.awt.headless")) return true;
-        // Dedicated server launch usually has these properties / main class context.
-        if (System.getProperty("zomboid.server") != null) return true;
+
+        String cmd = "";
         try {
-            Class.forName("zombie.network.GameServer", false, ClassLoader.getSystemClassLoader());
-            String cmd = System.getProperty("sun.java.command", "").toLowerCase();
-            if (cmd.contains("gameserver") || cmd.contains("server")) return true;
-        } catch (Throwable ignored) { }
+            cmd = String.valueOf(System.getProperty("sun.java.command", "")).toLowerCase();
+        } catch (Throwable ignored) {}
+        boolean gameServerMain = cmd.contains("zombie.network.gameserver") || cmd.startsWith("gameserver");
+
+        // Explicit server property.
+        String zs = System.getProperty("zomboid.server");
+        if ("true".equalsIgnoreCase(zs) || "1".equals(zs)) return true;
+
+        // Dedicated server entrypoint is the most reliable signal.
+        if (gameServerMain) return true;
+
+        // Headless alone is ambiguous on some client launchers; require server entrypoint.
+        if (Boolean.getBoolean("java.awt.headless") && gameServerMain) return true;
         return false;
     }
 
