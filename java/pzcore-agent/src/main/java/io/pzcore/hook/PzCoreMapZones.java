@@ -271,7 +271,12 @@ public final class PzCoreMapZones {
     }
 
     private static void handleBasementSpawnLocation(Methods m, String dirName, ZoneRec v) throws Exception {
-        Class<?> basements = Class.forName("zombie.iso.worldgen.basements.Basements");
+        Class<?> basements;
+        try {
+            basements = gameClass("zombie.iso.worldgen.basements.Basements");
+        } catch (ClassNotFoundException e) {
+            return; // not present on this PZ version
+        }
         Object api = basements.getMethod("getAPIv1").invoke(null);
         api.getClass().getMethod("registerBasementSpawnLocation", String.class, String.class, String.class,
                 int.class, int.class, int.class, int.class, int.class, m.kahluaTable)
@@ -309,7 +314,7 @@ public final class PzCoreMapZones {
 
     private static Object toKahluaTable(Methods m, Map<String, Object> props) throws Exception {
         if (props == null) return null;
-        Object table = m.kahluaTableImpl.getDeclaredConstructor().newInstance();
+        Object table = newTable(m);
         for (Map.Entry<String, Object> e : props.entrySet()) {
             m.rawset.invoke(table, e.getKey(), e.getValue());
         }
@@ -318,11 +323,21 @@ public final class PzCoreMapZones {
 
     private static Object toKahluaNumberArray(Methods m, List<Object> points) throws Exception {
         if (points == null) return null;
-        Object table = m.kahluaTableImpl.getDeclaredConstructor().newInstance();
+        Object table = newTable(m);
         for (int i = 0; i < points.size(); i++) {
             m.rawset.invoke(table, Double.valueOf(i + 1), toDouble(points.get(i)));
         }
         return table;
+    }
+
+    private static Object newTable(Methods m) throws Exception {
+        try {
+            return m.kahluaTableImpl.getDeclaredConstructor().newInstance();
+        } catch (NoSuchMethodException ignored) {}
+        try {
+            return m.kahluaTableImpl.getDeclaredConstructor(java.util.Map.class).newInstance(new HashMap<>());
+        } catch (NoSuchMethodException ignored) {}
+        return m.kahluaTableImpl.getDeclaredConstructor(java.util.Map.class).newInstance(new HashMap<Object, Object>());
     }
 
     private static Double toDouble(Object o) {
@@ -364,7 +379,7 @@ public final class PzCoreMapZones {
             Class<?> world = gameClass("zombie.iso.IsoWorld");
             Class<?> meta = gameClass("zombie.iso.IsoMetaGrid");
             kahluaTable = gameClass("se.krka.kahlua.vm.KahluaTable");
-            kahluaTableImpl = gameClass("se.krka.kahlua.vm.KahluaTableImpl");
+            kahluaTableImpl = resolveKahluaTableImpl();
             rawset = kahluaTableImpl.getMethod("rawset", Object.class, Object.class);
             worldInstance = world.getField("instance");
             getMetaGrid = world.getMethod("getMetaGrid");
