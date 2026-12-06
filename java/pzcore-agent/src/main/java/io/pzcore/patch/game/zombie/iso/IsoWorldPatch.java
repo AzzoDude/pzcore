@@ -61,7 +61,7 @@ public final class IsoWorldPatch extends ClassPatch {
             );
             if (tileDefs != null
                 && !ClassfileSupport.hasCall(
-                    tileDefs, "io/pzcore/PzCoreTileCache", "shouldSkipPropertyFile"
+                    tileDefs, "io/pzcore/cache/PzCoreTileCache", "shouldSkipPropertyFile"
                 )) {
                 patches.add(new MethodPatch(
                     "LoadTileDefinitionsPropertyStrings",
@@ -85,7 +85,7 @@ public final class IsoWorldPatch extends ClassPatch {
             MethodModel vehicles = ClassfileSupport.method(model, VEHICLES, VOID);
             if (vehicles != null
                 && !ClassfileSupport.hasCall(
-                    vehicles, "io/pzcore/PzCoreGameHooks",
+                    vehicles, "io/pzcore/hook/PzCoreGameHooks",
                     "shouldSkipVehicleZoneCheck"
                 )) {
                 patches.add(new MethodPatch(
@@ -153,7 +153,7 @@ public final class IsoWorldPatch extends ClassPatch {
             Label proceed = builder.newLabel();
             builder.aload(2);
             ClassfileSupport.staticCall(
-                builder, "io/pzcore/PzCoreTileCache",
+                builder, "io/pzcore/cache/PzCoreTileCache",
                 "shouldSkipPropertyFile", "(Ljava/lang/String;)Z"
             );
             builder.ifeq(proceed);
@@ -192,7 +192,7 @@ public final class IsoWorldPatch extends ClassPatch {
             toLua,
             occurrenceCount(elements, toLua),
             builder -> ClassfileSupport.staticCall(
-                builder, "io/pzcore/PzCoreLoadProfiler",
+                builder, "io/pzcore/hook/PzCoreLoadProfiler",
                 "startItemPickerParse", VOID
             )
         ));
@@ -200,7 +200,7 @@ public final class IsoWorldPatch extends ClassPatch {
             await,
             occurrenceCount(elements, await),
             builder -> ClassfileSupport.staticCall(
-                builder, "io/pzcore/PzCoreLoadProfiler",
+                builder, "io/pzcore/hook/PzCoreLoadProfiler",
                 "awaitItemPickerParse", VOID
             )
         ));
@@ -240,7 +240,7 @@ public final class IsoWorldPatch extends ClassPatch {
 
         for (CodeElement element : elements) {
             if (element instanceof InvokeInstruction call
-                && "io/pzcore/PzCoreLoadProfiler".equals(
+                && "io/pzcore/hook/PzCoreLoadProfiler".equals(
                     call.owner().asInternalName()
                 )
                 && ("startPhaseTiming".equals(call.name().stringValue())
@@ -399,7 +399,7 @@ public final class IsoWorldPatch extends ClassPatch {
     private static CodeTransform asyncCollision(MethodModel method) {
         List<CodeElement> elements = ClassfileSupport.elements(method);
 
-        if (hasOwnerCall(elements, "io/pzcore/PzCoreCollisionInit")) {
+        if (hasOwnerCall(elements, "io/pzcore/hook/PzCoreCollisionInit")) {
             return null;
         }
 
@@ -421,7 +421,7 @@ public final class IsoWorldPatch extends ClassPatch {
             builder -> {
                 builder.aload(0);
                 ClassfileSupport.staticCall(
-                    builder, "io/pzcore/PzCoreCollisionInit",
+                    builder, "io/pzcore/hook/PzCoreCollisionInit",
                     "start", "(Ljava/lang/Object;)V"
                 );
             }
@@ -429,7 +429,7 @@ public final class IsoWorldPatch extends ClassPatch {
         code = code.andThen(replaceOccurrence(
             initCall, initOccurrence,
             builder -> ClassfileSupport.staticCall(
-                builder, "io/pzcore/PzCoreCollisionInit",
+                builder, "io/pzcore/hook/PzCoreCollisionInit",
                 "awaitInit", "(Ljava/lang/Object;Ljava/lang/Object;)V"
             )
         ));
@@ -440,7 +440,7 @@ public final class IsoWorldPatch extends ClassPatch {
 
     private static CodeTransform metaGridRetransform(MethodModel method) {
         if (ClassfileSupport.hasCall(
-            method, "io/pzcore/PzCoreAgent", "retransformMetaGrid"
+            method, "io/pzcore/agent/PzCoreAgent", "retransformMetaGrid"
         )) {
             return null;
         }
@@ -511,7 +511,7 @@ public final class IsoWorldPatch extends ClassPatch {
                 }
                 buffer.subList(0, loadAt).clear();
                 ClassfileSupport.staticCall(
-                    builder, "io/pzcore/PzCoreAgent",
+                    builder, "io/pzcore/agent/PzCoreAgent",
                     "retransformMetaGrid", VOID
                 );
             }
@@ -545,7 +545,7 @@ public final class IsoWorldPatch extends ClassPatch {
                         ClassfileSupport.cd("zombie/iso/IsoMetaGrid")
                     );
                     ClassfileSupport.staticCall(
-                        builder, "io/pzcore/PzCoreGameHooks",
+                        builder, "io/pzcore/hook/PzCoreGameHooks",
                         "shouldSkipVehicleZoneCheck", "(Ljava/lang/Object;)Z"
                     );
                     builder.ifne(skip);

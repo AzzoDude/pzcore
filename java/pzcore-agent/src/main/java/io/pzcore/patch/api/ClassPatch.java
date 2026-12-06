@@ -1,6 +1,6 @@
 package io.pzcore.patch.api;
 
-import io.pzcore.PzCoreLog;
+import io.pzcore.agent.PzCoreLog;
 import java.lang.classfile.ClassModel;
 import java.lang.classfile.ClassTransform;
 import java.util.List;

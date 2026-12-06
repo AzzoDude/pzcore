@@ -29,7 +29,7 @@ public final class TextureIDAssetManagerPatch extends ClassPatch {
             var method = ClassfileSupport.method(model, "waitFileTask", "()V");
             if (method == null
                 || ClassfileSupport.hasCall(
-                    method, "io/pzcore/PzCoreAssetBudget", "limit"
+                    method, "io/pzcore/cache/PzCoreAssetBudget", "limit"
                 )) {
                 return null;
             }
@@ -39,7 +39,7 @@ public final class TextureIDAssetManagerPatch extends ClassPatch {
                     ClassfileSupport.replaceConstant(
                         67108864L,
                         builder -> ClassfileSupport.staticCall(
-                            builder, "io/pzcore/PzCoreAssetBudget",
+                            builder, "io/pzcore/cache/PzCoreAssetBudget",
                             "limit", "()J"
                         )
                     )

@@ -31,7 +31,7 @@ public final class AdvancedAnimatorPatch extends ClassPatch {
             var method = ClassfileSupport.method(model, "init", DESC);
             if (method == null
                 || ClassfileSupport.hasCall(
-                    method, "io/pzcore/PzCoreAnimationWarm", "awaitIfPlayer"
+                    method, "io/pzcore/warm/PzCoreAnimationWarm", "awaitIfPlayer"
                 )) {
                 return null;
             }
@@ -41,7 +41,7 @@ public final class AdvancedAnimatorPatch extends ClassPatch {
                     ClassfileSupport.prepend(builder -> {
                         builder.aload(2);
                         ClassfileSupport.staticCall(
-                            builder, "io/pzcore/PzCoreAnimationWarm",
+                            builder, "io/pzcore/warm/PzCoreAnimationWarm",
                             "awaitIfPlayer", "(Ljava/lang/String;)V"
                         );
                     })

@@ -31,7 +31,7 @@ public final class IsoGameCharacterPatch extends ClassPatch {
             var method = ClassfileSupport.method(model, "<init>", DESC);
             if (method == null
                 || ClassfileSupport.hasCall(
-                    method, "io/pzcore/PzCoreLoadProfiler", "mark"
+                    method, "io/pzcore/hook/PzCoreLoadProfiler", "mark"
                 )) {
                 return null;
             }

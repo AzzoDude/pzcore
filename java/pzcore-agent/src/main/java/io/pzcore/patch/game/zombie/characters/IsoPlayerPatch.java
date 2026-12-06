@@ -30,7 +30,7 @@ public final class IsoPlayerPatch extends ClassPatch {
         "(Lzombie/iso/IsoCell;Lzombie/characters/SurvivorDesc;III)V";
     private static final String ZOMBIE_DESC =
         "(Lzombie/iso/IsoCell;Lzombie/characters/SurvivorDesc;IIIZ)V";
-    private static final String PROFILER = "io/pzcore/PzCoreLoadProfiler";
+    private static final String PROFILER = "io/pzcore/hook/PzCoreLoadProfiler";
 
     public IsoPlayerPatch() {
         super(TARGET, true, List.of(new Step()));

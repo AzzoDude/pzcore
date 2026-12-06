@@ -40,7 +40,7 @@ public final class IsoChunkPatch extends ClassPatch {
                 builder.iload(1);
                 builder.aload(2);
                 ClassfileSupport.staticCall(
-                    builder, "io/pzcore/PzCoreHooks", "safeRead", READ_DESC
+                    builder, "io/pzcore/hook/PzCoreHooks", "safeRead", READ_DESC
                 );
                 builder.areturn();
             });
@@ -63,7 +63,7 @@ public final class IsoChunkPatch extends ClassPatch {
                 builder.iload(0);
                 builder.iload(1);
                 ClassfileSupport.staticCall(
-                    builder, "io/pzcore/PzCoreHooks",
+                    builder, "io/pzcore/hook/PzCoreHooks",
                     "invalidateCachedChunk", "(II)V"
                 );
             });
@@ -77,7 +77,7 @@ public final class IsoChunkPatch extends ClassPatch {
                     builder.iload(1);
                     builder.aload(2);
                     ClassfileSupport.staticCall(
-                        builder, "io/pzcore/PzCoreHooks", "onChunkWritten",
+                        builder, "io/pzcore/hook/PzCoreHooks", "onChunkWritten",
                         WRITE_DESC
                     );
                 }

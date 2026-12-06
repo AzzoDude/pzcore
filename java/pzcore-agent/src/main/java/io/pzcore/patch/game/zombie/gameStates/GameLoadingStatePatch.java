@@ -23,8 +23,8 @@ import java.util.function.Predicate;
 /** Target: {@code zombie/gameStates/GameLoadingState}. */
 public final class GameLoadingStatePatch extends ClassPatch {
     private static final String TARGET = "zombie/gameStates/GameLoadingState";
-    private static final String PROFILER = "io/pzcore/PzCoreLoadProfiler";
-    private static final String PRELOAD = "io/pzcore/PzCoreWorldPreload";
+    private static final String PROFILER = "io/pzcore/hook/PzCoreLoadProfiler";
+    private static final String PRELOAD = "io/pzcore/hook/PzCoreWorldPreload";
     private static final String UPDATE_DESC =
         "()Lzombie/gameStates/GameStateMachine$StateAction;";
     private static final String ASSET_START =

@@ -1,6 +1,6 @@
 package io.pzcore.ffi;
 
-import io.pzcore.PzCoreLog;
+import io.pzcore.agent.PzCoreLog;
 import java.io.InputStream;
 import java.lang.foreign.Arena;
 import java.lang.foreign.FunctionDescriptor;

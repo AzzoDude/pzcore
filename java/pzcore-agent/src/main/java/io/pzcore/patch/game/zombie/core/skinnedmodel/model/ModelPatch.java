@@ -20,7 +20,7 @@ import java.util.List;
 public final class ModelPatch extends ClassPatch {
     private static final String TARGET = "zombie/core/skinnedmodel/model/Model";
     private static final String DESC = "(Ljava/lang/String;)V";
-    private static final String SHADER_CACHE = "io/pzcore/PzCoreShaderCache";
+    private static final String SHADER_CACHE = "io/pzcore/cache/PzCoreShaderCache";
 
     public ModelPatch() {
         super(TARGET, true, List.of(new Step()));

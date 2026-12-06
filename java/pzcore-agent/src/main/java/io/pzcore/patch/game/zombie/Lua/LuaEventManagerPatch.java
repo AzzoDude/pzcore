@@ -17,7 +17,7 @@ import java.util.function.Predicate;
 /** Target: {@code zombie/Lua/LuaEventManager}. */
 public final class LuaEventManagerPatch extends ClassPatch {
     private static final String TARGET = "zombie/Lua/LuaEventManager";
-    private static final String PRELOAD = "io/pzcore/PzCoreWorldPreload";
+    private static final String PRELOAD = "io/pzcore/hook/PzCoreWorldPreload";
 
     public LuaEventManagerPatch() {
         super(TARGET, false, List.of(new Step()));

@@ -39,7 +39,7 @@ public final class ZomboidFileSystemPatch extends ClassPatch {
                     "loadModTileDefPropertyStrings", "()V",
                     MethodTransform.transformingCode(ClassfileSupport.prepend(
                         builder -> ClassfileSupport.staticCall(
-                            builder, "io/pzcore/PzCoreTileCache", "save", "()V"
+                            builder, "io/pzcore/cache/PzCoreTileCache", "save", "()V"
                         )
                     ))
                 );
@@ -49,7 +49,7 @@ public final class ZomboidFileSystemPatch extends ClassPatch {
                 model, "loadMod", "(Ljava/lang/String;)V"
             );
             if (loadMod != null
-                && !hasOwnerCall(loadMod, "io/pzcore/PzCoreModWalk")) {
+                && !hasOwnerCall(loadMod, "io/pzcore/cache/PzCoreModWalk")) {
                 ClassTransform transform = ClassfileSupport.method(
                     "loadMod", "(Ljava/lang/String;)V",
                     MethodTransform.transformingCode(ClassfileSupport.prepend(
@@ -57,7 +57,7 @@ public final class ZomboidFileSystemPatch extends ClassPatch {
                             builder.aload(0);
                             builder.aload(1);
                             ClassfileSupport.staticCall(
-                                builder, "io/pzcore/PzCoreModWalk",
+                                builder, "io/pzcore/cache/PzCoreModWalk",
                                 "enterMod",
                                 "(Ljava/lang/Object;Ljava/lang/String;)V"
                             );
@@ -73,7 +73,7 @@ public final class ZomboidFileSystemPatch extends ClassPatch {
                 model, "searchFolders", "(Ljava/io/File;)V"
             );
             if (search != null
-                && !hasOwnerCall(search, "io/pzcore/PzCoreModWalk")) {
+                && !hasOwnerCall(search, "io/pzcore/cache/PzCoreModWalk")) {
                 ClassTransform transform = ClassfileSupport.method(
                     "searchFolders", "(Ljava/io/File;)V",
                     MethodTransform.transformingCode(ClassfileSupport.prepend(
@@ -81,7 +81,7 @@ public final class ZomboidFileSystemPatch extends ClassPatch {
                             builder.aload(0);
                             builder.aload(1);
                             ClassfileSupport.staticCall(
-                                builder, "io/pzcore/PzCoreModWalk", "serve",
+                                builder, "io/pzcore/cache/PzCoreModWalk", "serve",
                                 "(Ljava/lang/Object;Ljava/io/File;)Z"
                             );
                             builder.ifThen(Opcode.IFNE,

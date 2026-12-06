@@ -12,36 +12,29 @@ ProjectZomboid64.json. Steam Workshop can distribute files, but it cannot add
 JVM arguments, and PZ has no supported way for a Workshop mod to attach a
 -javaagent. The installer performs that one-time step.
 
-INSTALL
--------
+INSTALL (one-time, restart required)
+------------------------------------
 1. Subscribe to this Workshop item and enable PzCore in the mod list.
-2. Launch Project Zomboid. On the main menu PzCore shows the exact installer
-   folder if the agent is not installed yet.
-3. Open that folder in Explorer and run Run-PzCore-Setup.cmd once.
-   The Lua sandbox cannot launch local files, so this one step is manual.
-4. Run-PzCore-Setup.cmd waits for Project Zomboid to close, copies the agent,
-   adds -javaagent to ProjectZomboid64.json (backup kept), then restarts the
-   game through Steam.
-5. After the restart, the console shows:
+2. Launch Project Zomboid. On the main menu PzCore shows setup instructions
+   if the agent is not installed yet.
+3. Close Project Zomboid.
+4. Run the Java setup (uses the agent jar shipped in the mod):
+     java -jar "<mod-install>\install\pzcore-agent.jar" apply
+     java -jar "<mod-install>\install\pzcore-agent.jar" install-guard
+5. Start Project Zomboid again (restart is required for JVM args to apply).
+6. After restart, the console shows:
      [PzCore] agent active v0.1.0
      [PzCore] native variant = ...
      [PzCore] plugins = chunk v1 abi1, load v1 abi1, sim v1 abi1, render v1 abi1
-6. Load a save once to build the tile cache; the next load reports "tile cache hit".
 
-If Windows asks to allow the setup file / administrator rights, accept it;
-the game folder is under Program Files and the JSON patch needs write access.
-A backup is written to ProjectZomboid64.json.pzcore-backup.
+Steam Workshop can distribute mod files, but it cannot add JVM arguments.
+This one-time local setup is required for every user (including friends).
 
-Manual fallback: run Contents\mods\PzCore\install\Install-PzCore.ps1 with
-PowerShell:
-     powershell -ExecutionPolicy Bypass -File Install-PzCore.ps1
-It applies immediately; restart the game afterwards.
+The setup patches ProjectZomboid64.json (backup kept as
+ProjectZomboid64.json.pzcore-backup). Heap is configured in
+%USERPROFILE%\Zomboid\PzCore\config.ini (ram=8g). The Java guard keeps the
+launcher in sync with the in-game mod toggle.
 
-The installer accepts -GameDir if the game is in a non-default Steam library:
-  Install-PzCore.ps1 -GameDir "D:\SteamLibrary\steamapps\common\ProjectZomboid"
-
-Phase 2 also applies JVM tuning: -Xmx6g and -XX:CICompilerCount=4.
-Pass -NoJvmTuning to keep the original heap/GC settings.
 (CDS/AOT archiving is not used: it is unsupported together with a Java agent.)
 
 FILES
@@ -51,9 +44,12 @@ Contents\mods\PzCore\install\*.ps1               install / uninstall scripts
 
 UNINSTALL
 ---------
-Run Contents\mods\PzCore\install\Uninstall-PzCore.ps1. It removes the
--javaagent line and can delete %USERPROFILE%\Zomboid\PzCore. Your saves are
-never touched.
+Run:
+  java -jar "%USERPROFILE%\Zomboid\PzCore\pzcore-agent.jar" disable
+  java -jar "%USERPROFILE%\Zomboid\PzCore\pzcore-agent.jar" uninstall-guard
+
+Then delete %USERPROFILE%\Zomboid\PzCore if you want to remove files.
+Your saves are never touched.
 
 PRIVATE TESTING
 ---------------

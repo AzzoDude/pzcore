@@ -20,7 +20,7 @@ import java.util.function.Predicate;
 /** Target: {@code zombie/iso/IsoCell}. */
 public final class IsoCellPatch extends ClassPatch {
     private static final String TARGET = "zombie/iso/IsoCell";
-    private static final String PROFILER = "io/pzcore/PzCoreLoadProfiler";
+    private static final String PROFILER = "io/pzcore/hook/PzCoreLoadProfiler";
     private static final String LOAD_DESC = "(I)Z";
 
     public IsoCellPatch() {

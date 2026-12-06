@@ -67,8 +67,7 @@ $stagedMod = Join-Path $modsDir 'PzCore'
 New-Item -ItemType Directory -Force -Path $stagedMod | Out-Null
 Copy-Item -Path (Join-Path $modSource '*') -Destination $stagedMod -Recurse -Force
 
-# modSource contains install\Run-PzCore-Setup.cmd and the installer scripts;
-# only the built jar is added here.
+# Copy built agent jar into the staged mod install folder.
 $installDir = Join-Path $stagedMod 'install'
 New-Item -ItemType Directory -Force -Path $installDir | Out-Null
 Copy-Item -LiteralPath $jar -Destination (Join-Path $installDir 'pzcore-agent.jar') -Force
@@ -78,7 +77,7 @@ Copy-Item -LiteralPath (Join-Path $workshopSource 'README.txt') -Destination $St
 Copy-Item -LiteralPath $preview -Destination (Join-Path $StageDir 'preview.png') -Force
 
 Write-Info "staged Workshop item at $StageDir"
-Write-Info "installer: $installDir\Install-PzCore.ps1"
+Write-Info "agent jar: $installDir\pzcore-agent.jar"
 
 if ($SyncLiveMod) {
     $live = Join-Path $env:USERPROFILE 'Zomboid\mods\PzCore'

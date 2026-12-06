@@ -28,7 +28,7 @@ public final class FileSystemImplPatch extends ClassPatch {
             var method = ClassfileSupport.method(model, "<init>", "()V");
             if (method == null
                 || ClassfileSupport.hasCall(
-                    method, "io/pzcore/PzCoreAssetBudget", "assetExecutor"
+                    method, "io/pzcore/cache/PzCoreAssetBudget", "assetExecutor"
                 )) {
                 return null;
             }
@@ -48,7 +48,7 @@ public final class FileSystemImplPatch extends ClassPatch {
                         builder -> {
                             builder.pop();
                             ClassfileSupport.staticCall(
-                                builder, "io/pzcore/PzCoreAssetBudget",
+                                builder, "io/pzcore/cache/PzCoreAssetBudget",
                                 "assetExecutor",
                                 "()Ljava/util/concurrent/ExecutorService;"
                             );

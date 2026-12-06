@@ -30,7 +30,7 @@ public final class ActiveModsPatch extends ClassPatch {
             var method = ClassfileSupport.method(model, "requiresResetLua", DESC);
             if (method == null
                 || ClassfileSupport.hasCall(
-                    method, "io/pzcore/PzCoreHooks", "shouldSkipLuaReset"
+                    method, "io/pzcore/hook/PzCoreHooks", "shouldSkipLuaReset"
                 )) {
                 return null;
             }
@@ -40,7 +40,7 @@ public final class ActiveModsPatch extends ClassPatch {
                     builder -> {
                         builder.aload(0);
                         ClassfileSupport.staticCall(
-                            builder, "io/pzcore/PzCoreHooks",
+                            builder, "io/pzcore/hook/PzCoreHooks",
                             "shouldSkipLuaReset", "(Ljava/lang/Object;)Z"
                         );
                         builder.ifThen(Opcode.IFNE, block -> {

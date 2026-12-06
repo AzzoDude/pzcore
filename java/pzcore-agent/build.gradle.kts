@@ -60,8 +60,9 @@ tasks.processResources {
 tasks.jar {
     manifest {
         attributes(
-            "Premain-Class" to "io.pzcore.PzCoreAgent",
-            "Agent-Class" to "io.pzcore.PzCoreAgent",
+            "Main-Class" to "io.pzcore.launcher.LauncherSync",
+            "Premain-Class" to "io.pzcore.agent.PzCoreAgent",
+            "Agent-Class" to "io.pzcore.agent.PzCoreAgent",
             "Can-Retransform-Classes" to "true",
             "Can-Redefine-Classes" to "true",
             "Implementation-Title" to "PzCore",
@@ -77,7 +78,7 @@ tasks.register<JavaExec>("runPlain") {
     description = "Runs the plain FFM test"
     dependsOn(tasks.named("classes"))
     classpath = sourceSets.main.get().runtimeClasspath
-    mainClass.set("io.pzcore.PzCoreMain")
+    mainClass.set("io.pzcore.agent.PzCoreMain")
     jvmArgs("--enable-native-access=ALL-UNNAMED")
 }
 
@@ -86,7 +87,7 @@ tasks.register<JavaExec>("runAgent") {
     description = "Runs the FFM test with -javaagent"
     dependsOn(tasks.jar)
     classpath = files(tasks.jar.flatMap { it.archiveFile })
-    mainClass.set("io.pzcore.PzCoreMain")
+    mainClass.set("io.pzcore.agent.PzCoreMain")
     jvmArgs(
         "-javaagent:${tasks.jar.get().archiveFile.get().asFile.absolutePath}",
         "--enable-native-access=ALL-UNNAMED"

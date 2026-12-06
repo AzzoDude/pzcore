@@ -73,19 +73,19 @@ public final class TISLogoStatePatch extends ClassPatch {
             }
 
             boolean hasPrefetch = ClassfileSupport.hasCall(
-                enter, "io/pzcore/PzCoreAgent", "startLoadPrefetch"
+                enter, "io/pzcore/agent/PzCoreAgent", "startLoadPrefetch"
             );
             boolean hasPreload = ClassfileSupport.hasCall(
-                enter, "io/pzcore/PzCoreMetaCache", "preloadAsync"
+                enter, "io/pzcore/meta/PzCoreMetaCache", "preloadAsync"
             );
             boolean hasWarm = ClassfileSupport.hasCall(
-                enter, "io/pzcore/PzCoreAnimationWarm", "warmAsync"
+                enter, "io/pzcore/warm/PzCoreAnimationWarm", "warmAsync"
             );
             boolean hasTilePreread = ClassfileSupport.hasCall(
-                enter, "io/pzcore/PzCoreTileCache", "prereadAsync"
+                enter, "io/pzcore/cache/PzCoreTileCache", "prereadAsync"
             );
             boolean hasClassWarm = ClassfileSupport.hasCall(
-                enter, "io/pzcore/PzCoreClassWarm", "warmAsync"
+                enter, "io/pzcore/warm/PzCoreClassWarm", "warmAsync"
             );
             if (hasPrefetch && hasPreload && hasWarm
                 && hasTilePreread && hasClassWarm) {
@@ -96,31 +96,31 @@ public final class TISLogoStatePatch extends ClassPatch {
                 ClassfileSupport.prepend(builder -> {
                     if (!hasClassWarm) {
                         ClassfileSupport.staticCall(
-                            builder, "io/pzcore/PzCoreClassWarm",
+                            builder, "io/pzcore/warm/PzCoreClassWarm",
                             "warmAsync", "()V"
                         );
                     }
                     if (!hasTilePreread) {
                         ClassfileSupport.staticCall(
-                            builder, "io/pzcore/PzCoreTileCache",
+                            builder, "io/pzcore/cache/PzCoreTileCache",
                             "prereadAsync", "()V"
                         );
                     }
                     if (!hasWarm) {
                         ClassfileSupport.staticCall(
-                            builder, "io/pzcore/PzCoreAnimationWarm",
+                            builder, "io/pzcore/warm/PzCoreAnimationWarm",
                             "warmAsync", "()V"
                         );
                     }
                     if (!hasPreload) {
                         ClassfileSupport.staticCall(
-                            builder, "io/pzcore/PzCoreMetaCache",
+                            builder, "io/pzcore/meta/PzCoreMetaCache",
                             "preloadAsync", "()V"
                         );
                     }
                     if (!hasPrefetch) {
                         ClassfileSupport.staticCall(
-                            builder, "io/pzcore/PzCoreAgent",
+                            builder, "io/pzcore/agent/PzCoreAgent",
                             "startLoadPrefetch", "()V"
                         );
                     }

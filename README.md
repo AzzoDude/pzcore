@@ -105,16 +105,16 @@ Add the agent to `vmArgs` in `ProjectZomboid64.json`:
 When the mod is enabled without the agent, the main menu shows the exact
 installer folder. Project Zomboid's Lua sandbox cannot launch local files
 (`openUrl` only allows four https domains and `showFolderInDesktop` rejects
-mod callers), so run `Run-PzCore-Setup.cmd` from that folder once. It waits
-for the game to close, copies the agent and a small guard, adds a Startup
-entry, applies `ProjectZomboid64.json`, then restarts the game through
-Steam.
-
-Manual fallback (applies immediately, restart afterwards):
+mod callers), so run the Java setup once (no PS1/BAT required):
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File Install-PzCore.ps1
+java -jar Zomboid\PzCore\pzcore-agent.jar apply
+java -jar Zomboid\PzCore\pzcore-agent.jar install-guard
 ```
+
+This applies `ProjectZomboid64.json` for the next launch and installs a
+per-user logon guard (via Windows Task Scheduler) that keeps the launcher
+in sync with the mod toggle. Restart the game afterwards.
 
 From then on the in-game mod toggle drives the launcher:
 
@@ -123,10 +123,10 @@ From then on the in-game mod toggle drives the launcher:
 | PzCore enabled | `-javaagent`, `--enable-native-access` and the configured heap are added |
 | PzCore disabled | the agent and native-access arguments are removed and the original `-Xmx`/`-Xms` values are restored |
 
-The guard (`Zomboid\PzCore\PzCore-Guard.ps1`) runs hidden at logon and checks
-`Zomboid\mods\default.txt` every two seconds. It only rewrites the launcher
-when something changed, so a game update that resets `ProjectZomboid64.json`
-is repaired automatically.
+The Java guard (`java -jar ...\pzcore-agent.jar guard`, installed as the
+`PzCore Guard` scheduled task) checks `Zomboid\mods\default.txt` every two
+seconds. It only rewrites the launcher when something changed, so a game
+update that resets `ProjectZomboid64.json` is repaired automatically.
 
 ### RAM / heap
 
@@ -144,8 +144,15 @@ keep the game default. The file is created by the installer and only read
 while the mod is enabled. (CDS/AOT archiving is not used: it is unsupported
 together with a Java agent.)
 
-`Uninstall-PzCore.ps1` stops the guard, restores the launcher and removes the
-status files (`-RemoveAgent` also deletes `Zomboid\PzCore`).
+To uninstall:
+
+```powershell
+java -jar Zomboid\PzCore\pzcore-agent.jar disable
+java -jar Zomboid\PzCore\pzcore-agent.jar uninstall-guard
+```
+
+This restores the launcher and removes the guard task/state files. Delete
+`Zomboid\PzCore` to remove the installed agent/config.
 
 The agent writes `%USERPROFILE%\Zomboid\mod_storage\PzCore\agent-state.txt`
 while it runs. The Lua reads that marker to decide whether to prompt.
@@ -214,10 +221,9 @@ automatically.
 `tools/build-workshop.ps1` assembles `Zomboid\Workshop\PzCore`, which the
 in-game **Main Menu -> Workshop -> Publish** screen reads.
 
-Important limitation: Steam Workshop cannot pass JVM arguments, so the item
-ships `Contents\mods\PzCore\install\Install-PzCore.ps1` and the description
-tells subscribers to run it once. The Workshop item alone does not activate
-the agent.
+Important limitation: Steam Workshop cannot pass JVM arguments, so the
+Workshop item ships the agent and the description tells subscribers to run
+the Java setup once. The Workshop item alone does not activate the agent.
 
 Recommended release flow:
 

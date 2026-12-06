@@ -21,7 +21,7 @@ import java.util.function.Predicate;
 /** Target: {@code zombie/savefile/PlayerDB}. */
 public final class PlayerDBPatch extends ClassPatch {
     private static final String TARGET = "zombie/savefile/PlayerDB";
-    private static final String PROFILER = "io/pzcore/PzCoreLoadProfiler";
+    private static final String PROFILER = "io/pzcore/hook/PzCoreLoadProfiler";
     private static final String LOCAL_DESC = "(I)Z";
     private static final String LOAD_DESC = "(ILzombie/characters/IsoPlayer;)Z";
 

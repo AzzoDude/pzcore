@@ -31,8 +31,8 @@ public final class IsoMetaGridPatch extends ClassPatch {
     private static final String TARGET = "zombie/iso/IsoMetaGrid";
     private static final String LOADER =
         "zombie/iso/IsoMetaGrid$MetaGridLoaderThread";
-    private static final String META_CACHE = "io/pzcore/PzCoreMetaCache";
-    private static final String META_GRID = "io/pzcore/PzCoreMetaGrid";
+    private static final String META_CACHE = "io/pzcore/meta/PzCoreMetaCache";
+    private static final String META_GRID = "io/pzcore/meta/PzCoreMetaGrid";
 
     public IsoMetaGridPatch() {
         super(TARGET, false, List.of(new Step()));

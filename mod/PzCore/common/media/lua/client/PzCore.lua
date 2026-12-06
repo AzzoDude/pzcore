@@ -1,14 +1,13 @@
 -- PzCore mod marker + one-time setup prompt.
 --
 -- The engine work is done by the Java agent + Rust native backend. This file
--- only shows a dialog when the agent is not attached and hands the installer
--- to Windows; all file changes happen in Install-PzCore.ps1 after the game
--- exits.
+-- only shows a dialog when the agent is not attached. The setup is a
+-- one-time local step (Java-only, no PS1/BAT) and requires a game restart.
 --
--- After the one-time setup, PzCore-Guard watches the in-game mod toggle:
+-- After setup, the Java guard watches the in-game mod toggle:
 -- enabling the mod adds the launcher arguments, disabling it restores the
 -- original ProjectZomboid64.json. Heap size is read from
--- Zomboid/PzCore/config.ini.
+-- Zomboid/PzCore/config.ini (or config.json).
 
 require "ISUI/ISPanel"
 require "ISUI/ISButton"
@@ -104,13 +103,13 @@ local function findSelfModDir()
     return nil
 end
 
-local function setupCommandPath()
+local function setupJarPath()
     local dir = findSelfModDir()
     if not dir then
         return nil, nil
     end
     dir = dir:gsub("[/\\]+$", "")
-    return dir .. "/install/Run-PzCore-Setup.cmd", dir
+    return dir .. "/install/pzcore-agent.jar", dir
 end
 
 local function measureWidth(lines, padding)
@@ -239,25 +238,24 @@ function PzCore:checkSetup()
 
     print("[PzCore] agent not active (" .. tostring(reason) .. ")")
 
-    local path, dir = setupCommandPath()
-    if path then
-        print("[PzCore] installer: " .. path)
+    local jarPath, dir = setupJarPath()
+    if jarPath then
+        print("[PzCore] agent jar: " .. jarPath)
         self:showDialog({
-            "The PzCore mod is enabled, but the Java agent is not installed yet.",
+            "PzCore is enabled, but the Java agent is not installed yet.",
             "",
-            "One-time setup:",
-            "1. Open this folder in Explorer:",
-            dir .. "\\install",
-            "2. Run Run-PzCore-Setup.cmd",
-            "3. It waits for Project Zomboid to close, installs the agent,",
-            "   then restarts the game automatically.",
+            "One-time setup (restart required):",
+            "1. Close Project Zomboid.",
+            "2. Run these commands (Windows CMD/PowerShell):",
+            "java -jar \"" .. jarPath .. "\" apply",
+            "java -jar \"" .. jarPath .. "\" install-guard",
+            "3. Start Project Zomboid again.",
             "",
-            "After that, turning the mod off restores the original launcher",
-            "on the next restart; turning it on applies the agent again.",
-            "Heap size is set in Zomboid\\PzCore\\config.ini (ram=8g).",
+            "After setup, the mod toggle controls the launcher on next restart.",
+            "Heap size: Zomboid\\PzCore\\config.ini (ram=8g).",
             "",
-            "Project Zomboid's Lua sandbox does not allow the mod to run",
-            "a local .cmd, so this one step must be started by you.",
+            "Steam Workshop can install mod files, but it cannot add JVM args.",
+            "This one-time local setup is required for Workshop users too.",
         }, {
             {
                 text = getText("UI_Ok"),
@@ -269,10 +267,10 @@ function PzCore:checkSetup()
         })
     else
         self:showMessage({
-            "The PzCore mod is enabled, but the Java agent is not installed yet.",
+            "PzCore is enabled, but the Java agent is not installed yet.",
             "",
             "The mod folder could not be resolved.",
-            "Re-enable or reinstall the mod, then restart.",
+            "Re-enable or reinstall the mod, then restart the game.",
         })
     end
 end

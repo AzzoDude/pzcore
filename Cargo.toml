@@ -19,7 +19,7 @@ pzcore-sim    = { path = "crates/pzcore-sim" }
 pzcore-render = { path = "crates/pzcore-render" }
 
 crossbeam-channel = "0.5.17"
-crc32fast = "1.4"
+crc32fast = "1.5.5"
 
 windows-sys = { version = "0.101.0", features = [
     "Win32_Foundation",

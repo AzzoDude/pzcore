@@ -42,7 +42,7 @@ public final class LuaManagerPatch extends ClassPatch {
             );
             if (search != null
                 && !ClassfileSupport.hasCall(
-                    search, "io/pzcore/PzCoreLuaScan", "scan"
+                    search, "io/pzcore/cache/PzCoreLuaScan", "scan"
                 )) {
                 composite = ClassfileSupport.method(
                     "searchFolders", "(Ljava/net/URI;Ljava/io/File;)V",
@@ -51,7 +51,7 @@ public final class LuaManagerPatch extends ClassPatch {
                             builder.aload(0);
                             builder.aload(1);
                             ClassfileSupport.staticCall(
-                                builder, "io/pzcore/PzCoreLuaScan", "scan",
+                                builder, "io/pzcore/cache/PzCoreLuaScan", "scan",
                                 "(Ljava/net/URI;Ljava/io/File;)Z"
                             );
                             builder.ifThen(Opcode.IFNE,
@@ -75,7 +75,7 @@ public final class LuaManagerPatch extends ClassPatch {
                                 ),
                             builder -> {
                                 ClassfileSupport.staticCall(
-                                    builder, "io/pzcore/PzCoreLuaBytecode",
+                                    builder, "io/pzcore/cache/PzCoreLuaBytecode",
                                     "compileOrLoad", LUA_CACHE_DESC
                                 );
                                 builder.checkcast(ClassfileSupport.cd(

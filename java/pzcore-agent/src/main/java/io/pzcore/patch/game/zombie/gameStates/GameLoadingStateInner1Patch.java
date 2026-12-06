@@ -1,6 +1,6 @@
 package io.pzcore.patch.game.zombie.gameStates;
 
-import io.pzcore.PzCoreLog;
+import io.pzcore.agent.PzCoreLog;
 import io.pzcore.patch.api.ClassPatch;
 import io.pzcore.patch.api.ClassfileSupport;
 import io.pzcore.patch.api.PatchContext;
@@ -23,7 +23,7 @@ import java.util.function.Predicate;
 /** Target: {@code zombie/gameStates/GameLoadingState$1}. */
 public final class GameLoadingStateInner1Patch extends ClassPatch {
     private static final String TARGET = "zombie/gameStates/GameLoadingState$1";
-    private static final String PRELOAD = "io/pzcore/PzCoreWorldPreload";
+    private static final String PRELOAD = "io/pzcore/hook/PzCoreWorldPreload";
     private static final String ASSET_START =
         "bWaitForAssetLoadingToFinish2 start";
     private static final String ASSET_END =

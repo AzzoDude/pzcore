@@ -82,7 +82,7 @@ public final class ClassfileSupport {
 
     public static void mark(CodeBuilder builder, String phase) {
         builder.ldc(phase);
-        staticCall(builder, "io/pzcore/PzCoreLoadProfiler", "mark",
+        staticCall(builder, "io/pzcore/hook/PzCoreLoadProfiler", "mark",
             "(Ljava/lang/String;)V");
     }
 

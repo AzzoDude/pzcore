@@ -18,7 +18,7 @@ import java.util.function.Predicate;
 /** Target: {@code zombie/gameStates/LoadingQueueState}. */
 public final class LoadingQueueStatePatch extends ClassPatch {
     private static final String TARGET = "zombie/gameStates/LoadingQueueState";
-    private static final String PRELOAD = "io/pzcore/PzCoreWorldPreload";
+    private static final String PRELOAD = "io/pzcore/hook/PzCoreWorldPreload";
     private static final String GAME_LOADING =
         "zombie/gameStates/GameLoadingState";
     private static final String MAIN_SCREEN =
