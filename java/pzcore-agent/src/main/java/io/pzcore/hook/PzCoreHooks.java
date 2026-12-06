@@ -410,6 +410,36 @@ public final class PzCoreHooks {
         }
     }
 
+    /**
+     * Fail-safe snapshot of a map that asset threads may mutate concurrently.
+     *
+     * <p>{@code Texture.collectAllIcons} iterates the shared texture table
+     * while texture loading inserts into it, which throws
+     * {@link java.util.ConcurrentModificationException} and aborts the whole
+     * icon pass. Copy-retry keeps the pass working; the copy itself is the
+     * only part that can race, so it is retried and degrades to no icons.
+     */
+    public static java.util.Set<java.util.Map.Entry<Object, Object>> snapshotEntries(
+        java.util.Map<Object, Object> map
+    ) {
+        if (map == null) {
+            return java.util.Set.of();
+        }
+        if (!Boolean.parseBoolean(
+            System.getProperty("pzcore.textureicon.snapshot", "true")
+        )) {
+            return map.entrySet();
+        }
+        for (int attempt = 0; attempt < 4; attempt++) {
+            try {
+                return new java.util.HashMap<>(map).entrySet();
+            } catch (java.util.ConcurrentModificationException ignored) {
+                // Asset threads are inserting textures; retry the copy.
+            }
+        }
+        return java.util.Set.of();
+    }
+
     /** Legacy vehicle-DB player migration; can be slow on saves without map_p.bin. */
     public static void importPlayersFromVehiclesDB(Object playerDb) {
         boolean skip = Boolean.parseBoolean(System.getProperty("pzcore.playerimport.skip", "true"));

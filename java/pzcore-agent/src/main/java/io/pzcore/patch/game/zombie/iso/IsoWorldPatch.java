@@ -254,6 +254,18 @@ public final class IsoWorldPatch extends ClassPatch {
             "(Lzombie/iso/IsoMetaGrid;)V"),
         new MarkRule("worldStreamerCreate", "zombie/iso/WorldStreamer", "create", VOID),
         new MarkRule("chunkMap", "zombie/iso/IsoChunkMap", "calculateZExtentsForChunkMap", VOID),
+        // Engine init inside the meta/zone windows: without these marks the
+        // seconds land on metaWait/mapZonesLua with no attribution.
+        new MarkRule("climateInit", "zombie/iso/weather/ClimateManager", "init",
+            "(Lzombie/iso/IsoMetaGrid;)V"),
+        new MarkRule("safeHouse", "zombie/iso/areas/SafeHouse", "init", VOID),
+        new MarkRule("virtualZombies", "zombie/VirtualZombieManager", "init", VOID),
+        new MarkRule("stash", "zombie/core/stash/StashSystem", "init", VOID),
+        new MarkRule("basements", "zombie/basements/Basements", "beforeOnLoadMapZones", VOID),
+        new MarkRule("vehiclesDb", "zombie/vehicles/VehiclesDB2", "init", VOID),
+        new MarkRule("gameEntity", "zombie/entity/GameEntityManager", "Init", "(I)V"),
+        new MarkRule("persistentOutfits", "zombie/PersistentOutfits", "init", VOID),
+        new MarkRule("vehicleManager", "zombie/vehicles/VehicleManager", "<init>", VOID),
         new MarkRule("recipes", null, "VerifyAllCraftRecipesAreLearnable", null),
         new MarkRule("survivors", null, "PopulateCellWithSurvivors", null),
         new MarkRule("worldDict", null, "onWorldLoaded", null),
@@ -296,6 +308,21 @@ public final class IsoWorldPatch extends ClassPatch {
                 builder -> ClassfileSupport.mark(builder, "mapZonesLua")
             ));
             any = true;
+        }
+
+        String[][] eventMarks = {
+            {"OnPostDistributionMerge", "distributionMerge"},
+            {"OnInitWorld", "onInitWorld"},
+        };
+        for (String[] event : eventMarks) {
+            CodeElement trigger = findEventTrigger(elements, event[0]);
+            if (trigger != null) {
+                code = ClassfileSupport.chain(code, afterCall(
+                    elements, trigger,
+                    builder -> ClassfileSupport.mark(builder, event[1])
+                ));
+                any = true;
+            }
         }
 
         CodeElement loadedMapZones = findEventTrigger(elements, "OnLoadedMapZones");
