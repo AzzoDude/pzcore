@@ -66,10 +66,10 @@ public final class PzCoreAgent {
             // Start warmups in parallel (each is async / cheap to kick off).
             try { io.pzcore.meta.PzCoreMetaCache.preloadAsync(); } catch (Throwable ignored) {}
             try { io.pzcore.cache.PzCoreTileCache.prereadAsync(); } catch (Throwable ignored) {}
-            try { io.pzcore.hook.PzCoreMapZones.prewarmAsync(); } catch (Throwable ignored) {}
             // The player animation set is only parsed when a player joins; on a
             // server, parsing it at boot just steals I/O from the asset phase.
-            if (!Boolean.getBoolean("pzcore.anim.server")) {
+            // Opt-in only on server: -Dpzcore.anim.server=true
+            if (Boolean.getBoolean("pzcore.anim.server")) {
                 try { io.pzcore.warm.PzCoreAnimationWarm.warmAsync(); } catch (Throwable ignored) {}
             }
             try { io.pzcore.warm.PzCoreClassWarm.warmAsync(); } catch (Throwable ignored) {}

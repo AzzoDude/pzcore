@@ -31,17 +31,49 @@ public final class PzCoreMapZones {
 
     public static boolean handle(String event) {
         if (!"OnLoadMapZones".equals(event)) return false;
-        // Opt-in: replacing the whole Lua event skips mod handlers; default off for faithfulness.
-        if (!Boolean.getBoolean("pzcore.mapzones.fast")) return false;
+        String mode = System.getProperty("pzcore.mapzones.fast", "auto").trim().toLowerCase();
+        if ("false".equals(mode) || "off".equals(mode) || "0".equals(mode)) return false;
+        boolean force = "true".equals(mode) || "on".equals(mode) || "1".equals(mode);
+        if (!force) {
+            // auto: only when vanilla handler count (3 metazone + 1 basements) is present.
+            // Avoids skipping mod OnLoadMapZones handlers.
+            int n = onLoadMapZonesCallbackCount();
+            if (n != 4) {
+                if (!logged) {
+                    logged = true;
+                    PzCoreLog.info("map zones fast path skipped (handlers=" + n + ", need 4 for auto; set -Dpzcore.mapzones.fast=true to force)");
+                }
+                return false;
+            }
+        }
         try {
             long start = System.nanoTime();
             loadAll();
             long ms = (System.nanoTime() - start) / 1_000_000L;
-            PzCoreLog.info("map zones fast path ms=" + ms);
+            PzCoreLog.info("map zones fast path ms=" + ms + (force ? " (forced)" : " (auto)"));
+            logged = true;
             return true;
         } catch (Throwable t) {
             PzCoreLog.warn("map zones fast path failed, falling back to Lua: " + t);
             return false;
+        }
+    }
+
+    private static int onLoadMapZonesCallbackCount() {
+        try {
+            Class<?> lem = Class.forName("zombie.Lua.LuaEventManager");
+            java.lang.reflect.Field f = lem.getDeclaredField("EventMap");
+            f.setAccessible(true);
+            Object map = f.get(null);
+            if (!(map instanceof java.util.Map<?, ?> m)) return -1;
+            Object ev = m.get("OnLoadMapZones");
+            if (ev == null) return -1;
+            java.lang.reflect.Field cb = ev.getClass().getField("callbacks");
+            Object list = cb.get(ev);
+            if (list instanceof java.util.List<?> l) return l.size();
+            return -1;
+        } catch (Throwable t) {
+            return -1;
         }
     }
 
@@ -58,15 +90,22 @@ public final class PzCoreMapZones {
     private static void prewarm() {
         long start = System.nanoTime();
         try {
-            Methods m = methods();
-            Object world = m.worldInstance.get(null);
-            if (world == null) {
-                prewarmed = false; // world not ready yet; allow retry
+            // Scan disk only (no game API calls) to avoid init-order races.
+            Path maps = Path.of("media", "maps");
+            if (!Files.isDirectory(maps)) {
+                prewarmed = false;
                 return;
             }
-            Object meta = m.getMetaGrid.invoke(world);
-            List<String> dirs = getLotDirectories(m, meta);
-            if (dirs.isEmpty()) {
+            List<Path> filesToParse = new ArrayList<>(64);
+            try (var stream = Files.list(maps)) {
+                stream.filter(Files::isDirectory).forEach(dir -> {
+                    for (String name : new String[] {"objects.lua", "regions.lua", "roomtones.lua", "spawnOrigins.lua"}) {
+                        Path p = dir.resolve(name);
+                        if (Files.isRegularFile(p)) filesToParse.add(p);
+                    }
+                });
+            }
+            if (filesToParse.isEmpty()) {
                 prewarmed = false;
                 return;
             }
@@ -77,25 +116,18 @@ public final class PzCoreMapZones {
                 th.setPriority(Thread.NORM_PRIORITY - 1);
                 return th;
             });
-            List<Future<?>> futures = new ArrayList<>(dirs.size() * 4);
-            int files = 0;
-            for (int i = dirs.size() - 1; i >= 0; i--) {
-                String dirName = dirs.get(i);
-                for (String name : new String[] {"objects.lua", "regions.lua", "roomtones.lua", "spawnOrigins.lua"}) {
-                    Path p = Path.of("media/maps/" + dirName + "/" + name);
-                    if (!Files.isRegularFile(p)) continue;
-                    files++;
-                    futures.add(ex.submit(() -> {
-                        try { parseZoneFileCached(p); } catch (Throwable ignored) {}
-                    }));
-                }
+            List<Future<?>> futures = new ArrayList<>(filesToParse.size());
+            for (Path p : filesToParse) {
+                futures.add(ex.submit(() -> {
+                    try { parseZoneFileCached(p); } catch (Throwable ignored) {}
+                }));
             }
             for (Future<?> f : futures) {
                 try { f.get(); } catch (Throwable ignored) {}
             }
             ex.shutdown();
             long ms = (System.nanoTime() - start) / 1_000_000L;
-            PzCoreLog.info("map zones prewarm dirs=" + dirs.size() + " files=" + files + " parsed=" + PARSED.size() + " ms=" + ms);
+            PzCoreLog.info("map zones prewarm files=" + filesToParse.size() + " parsed=" + PARSED.size() + " threads=" + n + " ms=" + ms);
         } catch (Throwable t) {
             prewarmed = false;
             PzCoreLog.warn("map zones prewarm failed: " + t);
@@ -329,10 +361,10 @@ public final class PzCoreMapZones {
         final Method registerGeometryZone;
         final Method registerWorldGenZone;
         Methods() throws Exception {
-            Class<?> world = Class.forName("zombie.iso.IsoWorld");
-            Class<?> meta = Class.forName("zombie.iso.IsoMetaGrid");
-            kahluaTable = Class.forName("se.krka.kahlua.vm.KahluaTable");
-            kahluaTableImpl = Class.forName("se.krka.kahlua.vm.KahluaTableImpl");
+            Class<?> world = gameClass("zombie.iso.IsoWorld");
+            Class<?> meta = gameClass("zombie.iso.IsoMetaGrid");
+            kahluaTable = gameClass("se.krka.kahlua.vm.KahluaTable");
+            kahluaTableImpl = gameClass("se.krka.kahlua.vm.KahluaTableImpl");
             rawset = kahluaTableImpl.getMethod("rawset", Object.class, Object.class);
             worldInstance = world.getField("instance");
             getMetaGrid = world.getMethod("getMetaGrid");
@@ -360,6 +392,36 @@ public final class PzCoreMapZones {
             M = m;
         }
         return m;
+    }
+
+    private static Class<?> resolveKahluaTableImpl() throws ClassNotFoundException {
+        for (String name : new String[] {
+                "se.krka.kahlua.j2se.KahluaTableImpl",
+                "se.krka.kahlua.vm.KahluaTableImpl",
+                "zombie.network.PZNetKahluaTableImpl"
+        }) {
+            try {
+                return gameClass(name);
+            } catch (Throwable ignored) {}
+        }
+        throw new ClassNotFoundException("No KahluaTableImpl found");
+    }
+
+    private static Class<?> gameClass(String name) throws ClassNotFoundException {
+        // Prefer game/app classloader (PZ classes may not be visible to agent loader).
+        try {
+            ClassLoader cl = Thread.currentThread().getContextClassLoader();
+            if (cl != null) return Class.forName(name, false, cl);
+        } catch (Throwable ignored) {}
+        try {
+            ClassLoader cl = Class.forName("zombie.iso.IsoWorld").getClassLoader();
+            if (cl != null) return Class.forName(name, false, cl);
+        } catch (Throwable ignored) {}
+        try {
+            ClassLoader cl = PzCoreMapZones.class.getClassLoader();
+            if (cl != null) return Class.forName(name, false, cl);
+        } catch (Throwable ignored) {}
+        return Class.forName(name);
     }
 
     // --- parser ---
