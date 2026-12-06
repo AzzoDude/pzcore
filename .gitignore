@@ -260,3 +260,5 @@ ZomboidDecompiler/logs/
 !java/gradle/wrapper/gradle-wrapper.properties
 
 # End of https://www.toptal.com/developers/gitignore/api/java,gradle,rust,windows,visualstudiocode,intellij
+
+.bench/
