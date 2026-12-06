@@ -25,6 +25,7 @@ public final class PzCoreMapZones {
     private static volatile boolean logged;
     private static volatile Methods M;
     private static final ConcurrentHashMap<String, List<ZoneRec>> PARSED = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<String, Object> PARSE_LOCKS = new ConcurrentHashMap<>();
     private static volatile boolean prewarmed;
 
     private PzCoreMapZones() {}
@@ -138,9 +139,82 @@ public final class PzCoreMapZones {
         String key = file.toString();
         List<ZoneRec> cached = PARSED.get(key);
         if (cached != null) return cached;
-        List<ZoneRec> parsed = parseZoneFile(file);
-        PARSED.put(key, parsed);
-        return parsed;
+        Object lock = PARSE_LOCKS.computeIfAbsent(key, k -> new Object());
+        synchronized (lock) {
+            cached = PARSED.get(key);
+            if (cached != null) return cached;
+            List<ZoneRec> parsed = parseZoneFileNative(file);
+            if (parsed == null) parsed = parseZoneFile(file);
+            PARSED.put(key, parsed);
+            return parsed;
+        }
+    }
+
+    private static List<ZoneRec> parseZoneFileNative(Path file) {
+        try {
+            byte[] buf = io.pzcore.ffi.PzCoreFFI.mapZonesParse(file.toString());
+            if (buf == null || buf.length < 12) return null;
+            ByteBuf b = new ByteBuf(buf);
+            int magic = b.u32();
+            if (magic != 0x504D5A31) return null;
+            int ver = b.u32();
+            if (ver != 1) return null;
+            int count = b.u32();
+            ArrayList<ZoneRec> out = new ArrayList<>(count);
+            for (int n = 0; n < count; n++) {
+                ZoneRec r = new ZoneRec();
+                r.name = b.str();
+                r.type = b.str();
+                r.x = b.i32(); r.y = b.i32(); r.z = b.i32(); r.width = b.i32(); r.height = b.i32();
+                r.geometry = b.str(); if (r.geometry.isEmpty()) r.geometry = null;
+                r.lineWidth = b.str(); if (r.lineWidth.isEmpty()) r.lineWidth = null;
+                int pc = b.u32();
+                if (pc > 0) {
+                    ArrayList<Object> pts = new ArrayList<>(pc);
+                    for (int k = 0; k < pc; k++) pts.add(Integer.valueOf(b.i32()));
+                    r.points = pts;
+                }
+                int propCount = b.u16();
+                if (propCount > 0) {
+                    HashMap<String, Object> props = new HashMap<>(propCount * 2);
+                    for (int k = 0; k < propCount; k++) {
+                        String key = b.str();
+                        int vt = b.u8();
+                        Object val = switch (vt) {
+                            case 1 -> b.u8() != 0 ? Boolean.TRUE : Boolean.FALSE;
+                            case 2 -> Integer.valueOf((int) b.i64());
+                            case 3 -> Double.valueOf(Double.longBitsToDouble(b.i64raw()));
+                            case 4 -> b.str();
+                            default -> null;
+                        };
+                        props.put(key, val);
+                    }
+                    r.properties = props;
+                }
+                out.add(r);
+            }
+            return out;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private static final class ByteBuf {
+        private final byte[] b;
+        private int p;
+        ByteBuf(byte[] b) { this.b = b; }
+        int u8() { return b[p++] & 0xFF; }
+        int u16() { int v = (b[p] & 0xFF) | ((b[p+1] & 0xFF) << 8); p += 2; return v; }
+        int i32() { int v = (b[p] & 0xFF) | ((b[p+1] & 0xFF) << 8) | ((b[p+2] & 0xFF) << 16) | ((b[p+3] & 0xFF) << 24); p += 4; return v; }
+        int u32() { return i32(); }
+        long i64() { long lo = i32() & 0xFFFFFFFFL; long hi = i32() & 0xFFFFFFFFL; return lo | (hi << 32); }
+        long i64raw() { return i64(); }
+        String str() {
+            int len = u16();
+            String s = new String(b, p, len, StandardCharsets.UTF_8);
+            p += len;
+            return s;
+        }
     }
 
     private static void loadAll() throws Exception {
@@ -155,6 +229,8 @@ public final class PzCoreMapZones {
             String dirName = dirs.get(i);
             loadDir(m, world, meta, dirName);
         }
+        // Faithful final result, cheaper than per-dir check (zones only accumulate).
+        m.checkVehiclesZones.invoke(world);
         // doSpawnOrigins
         for (int i = dirs.size() - 1; i >= 0; i--) {
             loadSpawnOrigins(m, world, dirs.get(i));
@@ -186,7 +262,6 @@ public final class PzCoreMapZones {
             }
         }
         loadRoomTones(m, world, dirName);
-        m.checkVehiclesZones.invoke(world);
     }
 
     private static void loadRoomTones(Methods m, Object world, String dirName) throws Exception {
@@ -331,13 +406,10 @@ public final class PzCoreMapZones {
     }
 
     private static Object newTable(Methods m) throws Exception {
-        try {
-            return m.kahluaTableImpl.getDeclaredConstructor().newInstance();
-        } catch (NoSuchMethodException ignored) {}
-        try {
-            return m.kahluaTableImpl.getDeclaredConstructor(java.util.Map.class).newInstance(new HashMap<>());
-        } catch (NoSuchMethodException ignored) {}
-        return m.kahluaTableImpl.getDeclaredConstructor(java.util.Map.class).newInstance(new HashMap<Object, Object>());
+        if (m.tableCtor.getParameterCount() == 1) {
+            return m.tableCtor.newInstance(new HashMap<String, Object>(4));
+        }
+        return m.tableCtor.newInstance();
     }
 
     private static Double toDouble(Object o) {
@@ -358,6 +430,7 @@ public final class PzCoreMapZones {
     private static final class Methods {
         final Class<?> kahluaTable;
         final Class<?> kahluaTableImpl;
+        final java.lang.reflect.Constructor<?> tableCtor;
         final Method rawset;
         final java.lang.reflect.Field worldInstance;
         final Method getMetaGrid;
@@ -380,6 +453,11 @@ public final class PzCoreMapZones {
             Class<?> meta = gameClass("zombie.iso.IsoMetaGrid");
             kahluaTable = gameClass("se.krka.kahlua.vm.KahluaTable");
             kahluaTableImpl = resolveKahluaTableImpl();
+            java.lang.reflect.Constructor<?> ctor;
+            try { ctor = kahluaTableImpl.getDeclaredConstructor(java.util.Map.class); }
+            catch (NoSuchMethodException e) { ctor = kahluaTableImpl.getDeclaredConstructor(); }
+            ctor.setAccessible(true);
+            tableCtor = ctor;
             rawset = kahluaTableImpl.getMethod("rawset", Object.class, Object.class);
             worldInstance = world.getField("instance");
             getMetaGrid = world.getMethod("getMetaGrid");
@@ -397,6 +475,9 @@ public final class PzCoreMapZones {
             registerAnimalZone = meta.getMethod("registerAnimalZone", String.class, String.class, int.class, int.class, int.class, int.class, int.class, kahluaTable);
             registerGeometryZone = meta.getMethod("registerGeometryZone", String.class, String.class, int.class, String.class, kahluaTable, kahluaTable);
             registerWorldGenZone = meta.getMethod("registerWorldGenZone", String.class, String.class, int.class, int.class, int.class, int.class, int.class, kahluaTable);
+            for (Method m : new Method[] {getMetaGrid, getLotDirectories, removeZonesForLotDirectory, checkVehiclesZones, registerNavZones, registerZone, registerVehiclesZone, registerMannequinZone, registerRoomTone, registerSpawnOrigin, registerWaterFlow, registerWaterZone, registerAnimalZone, registerGeometryZone, registerWorldGenZone, rawset}) {
+                m.setAccessible(true);
+            }
         }
     }
 

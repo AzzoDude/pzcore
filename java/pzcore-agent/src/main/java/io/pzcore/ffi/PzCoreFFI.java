@@ -30,6 +30,7 @@ public final class PzCoreFFI {
     private static final MethodHandle CHUNK_CACHE_PUT;
     private static final MethodHandle CHUNK_CACHE_INVALIDATE;
     private static final MethodHandle CHUNK_CACHE_STATS;
+    private static final MethodHandle MAPZONES_PARSE;
 
     static {
         Path dll = NativeLoader.extract();
@@ -142,6 +143,22 @@ public final class PzCoreFFI {
                 ValueLayout.ADDRESS
             )
         );
+
+        MethodHandle mapzonesParse = null;
+        try {
+            mapzonesParse = LINKER.downcallHandle(
+                lookup.find("pzcore_mapzones_parse").orElseThrow(),
+                FunctionDescriptor.of(
+                    ValueLayout.JAVA_INT,
+                    ValueLayout.ADDRESS,
+                    ValueLayout.ADDRESS,
+                    ValueLayout.JAVA_INT
+                )
+            );
+        } catch (Throwable ignored) {
+            // Older native DLL without map-zones parser.
+        }
+        MAPZONES_PARSE = mapzonesParse;
     }
 
     private PzCoreFFI() {}
@@ -321,6 +338,23 @@ public final class PzCoreFFI {
             return result;
         } catch (Throwable t) {
             throw new RuntimeException(t);
+        }
+    }
+
+    /** Parse a map-zone lua file into compact binary buffer (PMZ1). Null on failure. */
+    public static byte[] mapZonesParse(String path) {
+        MethodHandle mh = MAPZONES_PARSE;
+        if (mh == null) return null;
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment cPath = arena.allocateFrom(path);
+            int needed = (int) mh.invokeExact(cPath, MemorySegment.NULL, 0);
+            if (needed < 0) return null;
+            MemorySegment out = arena.allocate(needed);
+            int n = (int) mh.invokeExact(cPath, out, needed);
+            if (n < 0) return null;
+            return out.reinterpret(n).toArray(ValueLayout.JAVA_BYTE);
+        } catch (Throwable t) {
+            return null;
         }
     }
 }

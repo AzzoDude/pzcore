@@ -56,6 +56,8 @@ public final class PzCoreLoadProfiler {
         ))) {
             pausePrefetch();
         }
+        // Start map-zone parse warm early so cache is ready before OnLoadMapZones.
+        try { PzCoreMapZones.prewarmAsync(); } catch (Throwable ignored) {}
         synchronized (PHASES) {
             PHASES.clear();
             // Start at load entry so the phase line covers the whole load,

@@ -134,6 +134,25 @@ pub extern "C" fn pzcore_load_path_scope(path: *const c_char) -> i64 {
     pzcore_load::text_scope(&path)
 }
 
+/// Parses a PZ map zone lua file (objects/regions/spawnOrigins/roomtones)
+/// into a compact binary buffer for Java registration. Returns byte count,
+/// or negative error. When out is null/capacity 0 returns required size.
+#[unsafe(no_mangle)]
+pub extern "C" fn pzcore_mapzones_parse(
+    path: *const c_char,
+    out: *mut u8,
+    capacity: u32,
+) -> i32 {
+    catch_unwind(|| {
+        if path.is_null() {
+            return PZ_ERR_ARG;
+        }
+        let path = unsafe { CStr::from_ptr(path) }.to_string_lossy();
+        pzcore_load::parse_mapzones_file(&path, out, capacity)
+    })
+    .unwrap_or(PZ_ERR_PANIC)
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn pzcore_chunk_cache_get(
     scope: i64,
