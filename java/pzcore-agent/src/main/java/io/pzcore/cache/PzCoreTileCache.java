@@ -81,6 +81,7 @@ public final class PzCoreTileCache {
             // in that case, otherwise the vanilla cache would mask the mod.
             if (BASE_FILE_NAMES.contains(fileName(filename))) {
                 tainted = true;
+                PzCoreLog.warn("tile cache tainted by " + filename);
             }
             return false;
         }
@@ -90,6 +91,7 @@ public final class PzCoreTileCache {
         }
 
         if (!attempted) {
+            PzCoreLog.info("tile cache first base file=" + filename);
             beginLoad();
         }
         return loaded;
@@ -230,6 +232,8 @@ public final class PzCoreTileCache {
     /** Called before mod tile definitions are parsed. */
     public static synchronized void save() {
         if (!ENABLED || loaded || !attempted || saved || tainted) {
+            PzCoreLog.info("tile cache save skipped enabled=" + ENABLED + " loaded=" + loaded
+                + " attempted=" + attempted + " saved=" + saved + " tainted=" + tainted);
             return;
         }
 
@@ -237,6 +241,7 @@ public final class PzCoreTileCache {
 
         List<FileSig> current = scanBaseFiles();
         if (current.isEmpty()) {
+            PzCoreLog.warn("tile cache save: no base files in " + TILE_DIR);
             return;
         }
 
@@ -245,6 +250,7 @@ public final class PzCoreTileCache {
             Map<String, List<String>> properties = currentProperties();
 
             if (images == null || properties == null) {
+                PzCoreLog.warn("tile cache save: null images/properties");
                 return;
             }
 

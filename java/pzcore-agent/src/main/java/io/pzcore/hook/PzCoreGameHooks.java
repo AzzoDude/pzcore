@@ -9,11 +9,18 @@ import java.util.List;
  * Small runtime guards for hot game methods.
  */
 public final class PzCoreGameHooks {
-    private static final boolean SERVER =
-        Boolean.getBoolean("zomboid.server");
+    private static final boolean SERVER = detectServer();
     private static final boolean CHECK_VEHICLE_ZONES = Boolean.parseBoolean(
         System.getProperty("pzcore.vehiclezone.check", SERVER ? "false" : "true")
     );
+
+    private static boolean detectServer() {
+        try {
+            return io.pzcore.agent.PzCoreModState.isServerMode();
+        } catch (Throwable ignored) {
+            return "true".equalsIgnoreCase(System.getProperty("zomboid.server"));
+        }
+    }
 
     private static Field vehicleZonesField;
     private static Object lastGrid;
