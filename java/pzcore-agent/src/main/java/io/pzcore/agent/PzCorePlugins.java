@@ -11,6 +11,7 @@ import io.pzcore.patch.api.PatchRegistry;
 import io.pzcore.warm.PzCoreAnimationWarm;
 import io.pzcore.warm.PzCoreClassWarm;
 import java.lang.instrument.Instrumentation;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -21,19 +22,20 @@ import java.util.List;
  * one startup action. Ordering is declared with {@link PatchPlugin#after()}
  * and resolved by {@link PatchApp}.
  */
-public final class PzCoreAgentPlugins {
-    private PzCoreAgentPlugins() {}
+public final class PzCorePlugins {
+    private PzCorePlugins() {}
 
-    public static List<PatchPlugin> all() {
-        return List.of(
-            new CachePlugin(),
-            new NativePlugin(),
-            new PrefetchPlugin(),
-            new WarmPlugin(),
-            new ShutdownPlugin(),
-            new TransformerPlugin(),
-            new StatusPlugin()
-        );
+    /** Bevy's {@code DefaultPlugins}: every patch and boot plugin in build order. */
+    public static List<PatchPlugin> defaults() {
+        List<PatchPlugin> all = new ArrayList<>(PzCorePatches.plugins());
+        all.add(new CachePlugin());
+        all.add(new NativePlugin());
+        all.add(new PrefetchPlugin());
+        all.add(new WarmPlugin());
+        all.add(new ShutdownPlugin());
+        all.add(new TransformerPlugin());
+        all.add(new StatusPlugin());
+        return List.copyOf(all);
     }
 
     /** Migrates legacy launcher state before anything reads the cache. */

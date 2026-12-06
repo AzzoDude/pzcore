@@ -1,7 +1,6 @@
 package io.pzcore.agent;
 
 import io.pzcore.ffi.PzCoreFFI;
-import io.pzcore.patch.PzCorePatches;
 import io.pzcore.patch.api.PatchApp;
 import java.lang.instrument.Instrumentation;
 import java.util.ArrayList;
@@ -38,8 +37,7 @@ public final class PzCoreAgent {
 
         PatchApp.create()
             .insertResource(Instrumentation.class, inst)
-            .addPlugins(PzCorePatches.plugins())
-            .addPlugins(PzCoreAgentPlugins.all())
+            .addPlugins(PzCorePlugins.defaults())
             .run();
     }
 
