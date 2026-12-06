@@ -1,6 +1,8 @@
 package io.pzcore.patch.api;
 
 import java.lang.classfile.AccessFlags;
+import java.lang.classfile.ClassBuilder;
+import java.lang.classfile.ClassElement;
 import java.lang.classfile.ClassModel;
 import java.lang.classfile.ClassTransform;
 import java.lang.classfile.CodeBuilder;
@@ -334,5 +336,37 @@ public final class ClassfileSupport {
     public static List<CodeElement> elements(MethodModel method) {
         return method.code().map(code -> code.elementList())
             .orElse(List.of());
+    }
+
+    public record Route(Predicate<MethodModel> filter, MethodTransform transform) {
+        public static Route of(String name, String desc, MethodTransform transform) {
+            return new Route(
+                method -> name.equals(method.methodName().stringValue())
+                    && desc.equals(method.methodTypeSymbol().descriptorString()),
+                transform
+            );
+        }
+    }
+
+    /** Apply multiple method transforms in one class transform. */
+    public static ClassTransform routes(List<Route> routes) {
+        return new ClassTransform() {
+            @Override
+            public void accept(ClassBuilder builder, ClassElement element) {
+                if (element instanceof MethodModel method) {
+                    MethodTransform combined = null;
+                    for (Route route : routes) {
+                        if (route.filter().test(method)) {
+                            combined = combined == null ? route.transform() : combined.andThen(route.transform());
+                        }
+                    }
+                    if (combined != null) {
+                        builder.transformMethod(method, combined);
+                        return;
+                    }
+                }
+                builder.with(element);
+            }
+        };
     }
 }
