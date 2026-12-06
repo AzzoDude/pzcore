@@ -2,20 +2,27 @@ package io.pzcore.patch.game.zombie.savefile;
 
 import io.pzcore.patch.api.ClassPatch;
 import io.pzcore.patch.api.ClassfileSupport;
+import io.pzcore.patch.api.InjectionPlan;
+import io.pzcore.patch.api.InvokeRef;
 import io.pzcore.patch.api.PatchContext;
 import io.pzcore.patch.api.PatchStep;
 import io.pzcore.patch.api.PatchTarget;
 import java.lang.classfile.ClassModel;
 import java.lang.classfile.ClassTransform;
+import java.lang.classfile.CodeElement;
 import java.lang.classfile.CodeTransform;
 import java.lang.classfile.MethodModel;
 import java.lang.classfile.MethodTransform;
-import java.util.ArrayList;
 import java.util.List;
 
 /** Target: {@code zombie/savefile/PlayerDB}. */
 @PatchTarget(target = "zombie/savefile/PlayerDB", early = true)
 public final class PlayerDBPatch extends ClassPatch {
+    private static final InvokeRef PLAYER_CTOR = InvokeRef.of("zombie/characters/IsoPlayer", "<init>", "(Lzombie/iso/IsoCell;)V");
+    private static final InvokeRef STORE_LOAD  = InvokeRef.of("zombie/savefile/PlayerDB$IPlayerStore", "load", "(Lzombie/savefile/PlayerDB$PlayerData;)Z");
+    private static final InvokeRef PLAYER_LOAD = InvokeRef.of("zombie/characters/IsoPlayer", "load", "(Ljava/nio/ByteBuffer;I)V");
+    private static final InvokeRef PROFILER_MARK = InvokeRef.of("io/pzcore/hook/PzCoreLoadProfiler", "mark", "(Ljava/lang/String;)V");
+
     public PlayerDBPatch() {
         super(List.of(new Step()));
     }
@@ -28,22 +35,27 @@ public final class PlayerDBPatch extends ClassPatch {
         public ClassTransform transform(PatchContext context, ClassModel model) {
             MethodModel local = ClassfileSupport.method(model, "loadLocalPlayer", "(I)Z");
             MethodModel load = ClassfileSupport.method(model, "loadPlayer", "(ILzombie/characters/IsoPlayer;)Z");
-            if (local == null || load == null || ClassfileSupport.hasCall(local, "io/pzcore/hook/PzCoreLoadProfiler", "mark")) return null;
+            if (local == null || load == null) return null;
 
-            List<ClassfileSupport.Route> routes = new ArrayList<>();
-            CodeTransform localCode = ClassfileSupport.prepend(b -> ClassfileSupport.mark(b, "playerLoadStart"));
-            localCode = ClassfileSupport.chain(localCode, ClassfileSupport.insertAfterLastCall(local,
-                "zombie/characters/IsoPlayer", "<init>", "(Lzombie/iso/IsoCell;)V", b -> ClassfileSupport.mark(b, "playerCreate")));
-            routes.add(ClassfileSupport.Route.of("loadLocalPlayer", "(I)Z", MethodTransform.transformingCode(localCode)));
+            List<CodeElement> localCode = ClassfileSupport.elements(local);
+            if (localCode.stream().anyMatch(PROFILER_MARK::matches)) return null;
 
-            CodeTransform loadCode = ClassfileSupport.insertAfterLastCall(load,
-                "zombie/savefile/PlayerDB$IPlayerStore", "load", "(Lzombie/savefile/PlayerDB$PlayerData;)Z", b -> ClassfileSupport.mark(b, "playerRow"));
-            loadCode = ClassfileSupport.chain(loadCode, ClassfileSupport.insertAfterLastCall(load,
-                "zombie/characters/IsoPlayer", "load", "(Ljava/nio/ByteBuffer;I)V", b -> ClassfileSupport.mark(b, "playerBytes")));
-            if (loadCode != null) {
-                routes.add(ClassfileSupport.Route.of("loadPlayer", "(ILzombie/characters/IsoPlayer;)Z", MethodTransform.transformingCode(loadCode)));
-            }
-            return ClassfileSupport.routes(routes);
+            CodeTransform localPlan = new InjectionPlan()
+                .markAfterLastCall(PLAYER_CTOR, "playerCreate")
+                .compile(localCode);
+            MethodTransform localTransform = MethodTransform.transformingCode(
+                ClassfileSupport.chain(ClassfileSupport.prepend(b -> ClassfileSupport.mark(b, "playerLoadStart")), localPlan)
+            );
+
+            CodeTransform loadPlan = new InjectionPlan()
+                .markAfterLastCall(STORE_LOAD, "playerRow")
+                .markAfterLastCall(PLAYER_LOAD, "playerBytes")
+                .compile(ClassfileSupport.elements(load));
+
+            return ClassfileSupport.routes(List.of(
+                ClassfileSupport.Route.of("loadLocalPlayer", "(I)Z", localTransform),
+                ClassfileSupport.Route.of("loadPlayer", "(ILzombie/characters/IsoPlayer;)Z", MethodTransform.transformingCode(loadPlan))
+            ));
         }
     }
 }

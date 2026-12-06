@@ -4,7 +4,9 @@ import java.lang.classfile.ClassModel;
 import java.lang.classfile.ClassTransform;
 import java.lang.classfile.CodeBuilder;
 import java.lang.classfile.MethodTransform;
+import java.lang.classfile.instruction.InvokeInstruction;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 /** Small recipes for common patch shapes (less boilerplate in simple patches). */
 public final class PatchSteps {
@@ -48,6 +50,30 @@ public final class PatchSteps {
                 if (m == null || ClassfileSupport.hasCall(m, guardOwner, guardName)) return null;
                 return ClassfileSupport.method(method, desc,
                     MethodTransform.transformingCode(ClassfileSupport.replaceBody(emit)));
+            }
+        };
+    }
+
+    /** Prepend a void static hook call. */
+    public static PatchStep prependVoid(String id, String method, String desc,
+                                        String guardOwner, String guardName, String callDesc) {
+        return prepend(id, method, desc, guardOwner, guardName,
+            b -> ClassfileSupport.staticCall(b, guardOwner, guardName, callDesc));
+    }
+
+    /** Replace a matching invoke in a method. */
+    public static PatchStep replaceCall(String id, String method, String desc,
+                                        String guardOwner, String guardName,
+                                        Predicate<InvokeInstruction> match,
+                                        Consumer<CodeBuilder> emit) {
+        return new PatchStep() {
+            @Override public String id() { return id; }
+            @Override
+            public ClassTransform transform(PatchContext context, ClassModel model) {
+                var m = ClassfileSupport.method(model, method, desc);
+                if (m == null || ClassfileSupport.hasCall(m, guardOwner, guardName)) return null;
+                return ClassfileSupport.method(method, desc,
+                    MethodTransform.transformingCode(ClassfileSupport.replaceCall(match, emit)));
             }
         };
     }

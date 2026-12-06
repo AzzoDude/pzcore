@@ -72,13 +72,27 @@ public final class IsoWorldPatch extends ClassPatch {
                 ));
             }
 
+            MethodModel tileDefsBin = ClassfileSupport.method(
+                model, "LoadTileDefinitions", TILE_DEFS_DESC
+            );
+            if (tileDefsBin != null
+                && !ClassfileSupport.hasCall(
+                    tileDefsBin, "io/pzcore/cache/PzCoreTileCache", "shouldSkipTileDefinitions"
+                )) {
+                patches.add(new MethodPatch(
+                    "LoadTileDefinitions",
+                    TILE_DEFS_DESC,
+                    tileDefinitionsGuard()
+                ));
+            }
+
             MethodModel init = ClassfileSupport.method(model, INIT, VOID);
             if (init != null) {
                 CodeTransform code = null;
-                code = append(code, itemPicker(init));
-                code = append(code, phaseTiming(init));
-                code = append(code, asyncCollision(init));
-                code = append(code, metaGridRetransform(init));
+                code = ClassfileSupport.chain(code, itemPicker(init));
+                code = ClassfileSupport.chain(code, phaseTiming(init));
+                code = ClassfileSupport.chain(code, asyncCollision(init));
+                code = ClassfileSupport.chain(code, metaGridRetransform(init));
                 if (code != null) {
                     patches.add(new MethodPatch(INIT, VOID, code));
                 }
@@ -136,12 +150,6 @@ public final class IsoWorldPatch extends ClassPatch {
         }
     }
 
-    private static CodeTransform append(CodeTransform first, CodeTransform next) {
-        if (first == null) {
-            return next;
-        }
-        return next == null ? first : first.andThen(next);
-    }
 
     // ---------------------------------------------------------------- tile
 
@@ -157,6 +165,20 @@ public final class IsoWorldPatch extends ClassPatch {
             ClassfileSupport.staticCall(
                 builder, "io/pzcore/cache/PzCoreTileCache",
                 "shouldSkipPropertyFile", "(Ljava/lang/String;)Z"
+            );
+            builder.ifeq(proceed);
+            builder.return_();
+            builder.labelBinding(proceed);
+        });
+    }
+
+    private static CodeTransform tileDefinitionsGuard() {
+        return ClassfileSupport.prepend(builder -> {
+            Label proceed = builder.newLabel();
+            builder.aload(2);
+            ClassfileSupport.staticCall(
+                builder, "io/pzcore/cache/PzCoreTileCache",
+                "shouldSkipTileDefinitions", "(Ljava/lang/String;)Z"
             );
             builder.ifeq(proceed);
             builder.return_();
@@ -258,7 +280,7 @@ public final class IsoWorldPatch extends ClassPatch {
             Predicate<CodeElement> match = call(rule.owner(), rule.name(), rule.desc());
             int occurrence = occurrenceCount(elements, match);
             if (occurrence > 0) {
-                code = append(code, afterOccurrence(
+                code = ClassfileSupport.chain(code, afterOccurrence(
                     match, occurrence,
                     builder -> ClassfileSupport.mark(builder, rule.phase())
                 ));
@@ -268,7 +290,7 @@ public final class IsoWorldPatch extends ClassPatch {
 
         CodeElement mapZonesLua = findEventTrigger(elements, "OnLoadMapZones");
         if (mapZonesLua != null) {
-            code = append(code, afterCall(
+            code = ClassfileSupport.chain(code, afterCall(
                 elements, mapZonesLua,
                 builder -> ClassfileSupport.mark(builder, "mapZonesLua")
             ));
@@ -277,7 +299,7 @@ public final class IsoWorldPatch extends ClassPatch {
 
         CodeElement loadedMapZones = findEventTrigger(elements, "OnLoadedMapZones");
         if (loadedMapZones != null) {
-            code = append(code, afterCall(
+            code = ClassfileSupport.chain(code, afterCall(
                 elements, loadedMapZones,
                 builder -> ClassfileSupport.mark(builder, "mapZonesDone")
             ));
@@ -289,7 +311,7 @@ public final class IsoWorldPatch extends ClassPatch {
         );
         int lightingAt = lastIndex(elements, lighting);
         if (lightingAt >= 0) {
-            code = append(code, afterOccurrence(
+            code = ClassfileSupport.chain(code, afterOccurrence(
                 lighting, occurrenceCount(elements, lighting),
                 builder -> ClassfileSupport.mark(builder, "lighting")
             ));
@@ -301,7 +323,7 @@ public final class IsoWorldPatch extends ClassPatch {
         );
         int metaTrackerAt = lastIndex(elements, metaTracker);
         if (metaTrackerAt >= 0) {
-            code = append(code, afterOccurrence(
+            code = ClassfileSupport.chain(code, afterOccurrence(
                 metaTracker, occurrenceCount(elements, metaTracker),
                 builder -> ClassfileSupport.mark(builder, "metaTracker")
             ));
@@ -310,7 +332,7 @@ public final class IsoWorldPatch extends ClassPatch {
 
         CodeElement worldStreamerLoop = findWorldStreamerLoopEnd(elements);
         if (worldStreamerLoop != null) {
-            code = append(code, afterCall(
+            code = ClassfileSupport.chain(code, afterCall(
                 elements, worldStreamerLoop,
                 builder -> ClassfileSupport.mark(builder, "worldStreamerLoop")
             ));
@@ -323,11 +345,11 @@ public final class IsoWorldPatch extends ClassPatch {
         int loadPlayerAt = lastIndex(elements, loadPlayer);
         if (loadPlayerAt >= 0) {
             int occurrence = occurrenceCount(elements, loadPlayer);
-            code = append(code, beforeOccurrence(
+            code = ClassfileSupport.chain(code, beforeOccurrence(
                 loadPlayer, occurrence,
                 builder -> ClassfileSupport.mark(builder, "chunkApply")
             ));
-            code = append(code, afterOccurrence(
+            code = ClassfileSupport.chain(code, afterOccurrence(
                 loadPlayer, occurrence,
                 builder -> ClassfileSupport.mark(builder, "loadPlayer")
             ));
@@ -340,11 +362,11 @@ public final class IsoWorldPatch extends ClassPatch {
         int reanimatedAt = lastIndex(elements, reanimated);
         if (reanimatedAt >= 0) {
             int occurrence = occurrenceCount(elements, reanimated);
-            code = append(code, beforeOccurrence(
+            code = ClassfileSupport.chain(code, beforeOccurrence(
                 reanimated, occurrence,
                 builder -> ClassfileSupport.mark(builder, "player")
             ));
-            code = append(code, afterOccurrence(
+            code = ClassfileSupport.chain(code, afterOccurrence(
                 reanimated, occurrence,
                 builder -> ClassfileSupport.mark(builder, "reanimated")
             ));
@@ -787,5 +809,6 @@ public final class IsoWorldPatch extends ClassPatch {
         return count;
     }
 }
+
 
 

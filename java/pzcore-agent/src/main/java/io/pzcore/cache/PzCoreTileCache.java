@@ -555,4 +555,18 @@ public final class PzCoreTileCache {
     }
 
     private record FileSig(String path, long modified, long size) {}
+
+    private static volatile boolean defsLoadedOnce;
+
+    public static synchronized void markTileDefsLoaded() { defsLoadedOnce = true; }
+
+    /** Risky opt-in: skip LoadTileDefinitions for base files only after a previous successful in-process load. */
+    public static synchronized boolean shouldSkipTileDefinitions(String filename) {
+        if (filename == null) return false;
+        if (!Boolean.getBoolean("pzcore.tiledefs.skip")) return false;
+        refreshWorld();
+        if (!isBasePropertyFile(filename)) return false;
+        return defsLoadedOnce && loaded && !tainted;
+    }
 }
+

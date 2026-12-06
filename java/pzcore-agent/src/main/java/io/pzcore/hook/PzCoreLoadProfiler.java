@@ -231,6 +231,10 @@ public final class PzCoreLoadProfiler {
             PzCoreAnimationWarm.warmActionGroupDuringLoad();
         }
 
+        if ("tileBinary".equals(phase) || "tileModDefs".equals(phase)) {
+            try { io.pzcore.cache.PzCoreTileCache.markTileDefsLoaded(); } catch (Throwable ignored) {}
+        }
+
         if ("tileModProps".equals(phase) || "tileModDefs".equals(phase)) {
             try {
                 io.pzcore.cache.PzCoreTileCache.save();
