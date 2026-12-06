@@ -27,6 +27,7 @@ import io.pzcore.patch.game.zombie.ZomboidFileSystemPatch;
 import io.pzcore.patch.game.zombie.modding.ActiveModsPatch;
 import io.pzcore.patch.game.zombie.network.GameServerPatch;
 import io.pzcore.patch.game.zombie.savefile.PlayerDBPatch;
+import io.pzcore.patch.game.zombie.scripting.ScriptManagerPatch;
 import java.util.List;
 
 /**
@@ -69,7 +70,8 @@ public final class PzCorePatches {
                 new MainScreenStatePatch(),
                 new LuaEventManagerPatch(),
                 new LoadingQueueStatePatch(),
-                new PlayerDBPatch()
+                new PlayerDBPatch(),
+                new ScriptManagerPatch()
             )
         );
     }

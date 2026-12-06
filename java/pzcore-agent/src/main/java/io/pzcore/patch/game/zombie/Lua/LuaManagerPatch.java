@@ -39,7 +39,7 @@ public final class LuaManagerPatch extends ClassPatch {
             + "Ljava/lang/Object;)Ljava/lang/Object;";
 
     public LuaManagerPatch() {
-        super(TARGET, true, List.of(new ScanStep(), new CacheStep()));
+        super(TARGET, true, List.of(new ScanStep(), new CacheStep(), new ChecksumStep()));
     }
 
     /** Skips directory listings PzCoreLuaScan has already resolved. */
@@ -125,6 +125,74 @@ public final class LuaManagerPatch extends ClassPatch {
             "compileOrLoad", LUA_CACHE_DESC
         );
         builder.checkcast(ClassfileSupport.cd("se/krka/kahlua/vm/LuaClosure"));
+    }
+
+    /**
+     * Caches the final Lua network checksum by file fingerprint so warm boots
+     * skip re-reading every Lua file for SHA hashing.
+     */
+    private static final class ChecksumStep implements PatchStep {
+        private static final String CHECK = "io/pzcore/hook/PzCoreScriptChecksum";
+        private static final String CS = "zombie/network/NetChecksum$Checksummer";
+
+        @Override
+        public String id() {
+            return "luaChecksum";
+        }
+
+        @Override
+        public ClassTransform transform(PatchContext context, ClassModel model) {
+            var init = ClassfileSupport.method(model, "initChecksum", "()V");
+            var finish = ClassfileSupport.method(model, "finishChecksum", "()V");
+            var load = ClassfileSupport.method(model, "LoadDirBase", "(Ljava/lang/String;Z)V");
+            if (init == null || finish == null || load == null) {
+                return null;
+            }
+            if (ClassfileSupport.hasCall(init, CHECK, "begin")) {
+                return null;
+            }
+
+            return ClassfileSupport.methods(
+                method -> {
+                    String n = method.methodName().stringValue();
+                    String d = method.methodTypeSymbol().descriptorString();
+                    return ("initChecksum".equals(n) && "()V".equals(d))
+                        || ("finishChecksum".equals(n) && "()V".equals(d))
+                        || ("LoadDirBase".equals(n) && "(Ljava/lang/String;Z)V".equals(d));
+                },
+                MethodTransform.transformingCode(new CodeTransform() {
+                    @Override
+                    public void accept(CodeBuilder builder, CodeElement element) {
+                        if (element instanceof InvokeInstruction call
+                            && CS.equals(call.owner().asInternalName())) {
+                            String name = call.name().stringValue();
+                            String desc = call.typeSymbol().descriptorString();
+                            // checksummer.reset()V -> begin("lua"); checksummer.reset()
+                            if ("reset".equals(name) && "()V".equals(desc)) {
+                                builder.ldc("lua");
+                                ClassfileSupport.staticCall(builder, CHECK, "begin", "(Ljava/lang/String;)V");
+                                builder.with(element);
+                                return;
+                            }
+                            // checksummer.addFile(String,String)V -> PzCoreScriptChecksum.addFile(checksummer, rel, abs)
+                            if ("addFile".equals(name) && "(Ljava/lang/String;Ljava/lang/String;)V".equals(desc)) {
+                                // stack: checksummer, rel, abs
+                                ClassfileSupport.staticCall(builder, CHECK, "addFile",
+                                    "(Ljava/lang/Object;Ljava/lang/String;Ljava/lang/String;)V");
+                                return;
+                            }
+                            // checksummer.checksumToString()String -> PzCoreScriptChecksum.checksumToString(checksummer)
+                            if ("checksumToString".equals(name) && "()Ljava/lang/String;".equals(desc)) {
+                                ClassfileSupport.staticCall(builder, CHECK, "checksumToString",
+                                    "(Ljava/lang/Object;)Ljava/lang/String;");
+                                return;
+                            }
+                        }
+                        builder.with(element);
+                    }
+                })
+            );
+        }
     }
 
     private static boolean hasLuaLoad(ClassModel model, String desc) {

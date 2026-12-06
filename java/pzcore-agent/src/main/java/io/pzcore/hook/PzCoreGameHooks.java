@@ -9,6 +9,12 @@ import java.util.List;
  * Small runtime guards for hot game methods.
  */
 public final class PzCoreGameHooks {
+    private static final boolean SERVER =
+        Boolean.getBoolean("zomboid.server");
+    private static final boolean CHECK_VEHICLE_ZONES = Boolean.parseBoolean(
+        System.getProperty("pzcore.vehiclezone.check", SERVER ? "false" : "true")
+    );
+
     private static Field vehicleZonesField;
     private static Object lastGrid;
     private static int lastVehicleZoneCount = -1;
@@ -20,13 +26,21 @@ public final class PzCoreGameHooks {
 
     /**
      * IsoMetaGrid.checkVehiclesZones() is O(n^2) and doMapZones calls it once
-     * per map directory. When no vehicle zones were added since the previous
-     * call the duplicate scan cannot change, so it can be skipped.
+     * per map directory. On dedicated servers the validation is pure map-data
+     * sanity checking and costs ~1.4s on first load, so it is skipped by
+     * default (restore with -Dpzcore.vehiclezone.check=true). When enabled, we
+     * still skip redundant rescans when the zone list did not change.
      */
     public static synchronized boolean shouldSkipVehicleZoneCheck(Object grid) {
         if (!probeLogged) {
             probeLogged = true;
-            PzCoreLog.info("vehicle zone guard active");
+            PzCoreLog.info("vehicle zone guard active server=" + SERVER
+                + " check=" + CHECK_VEHICLE_ZONES);
+        }
+
+        if (!CHECK_VEHICLE_ZONES) {
+            skippedVehicleChecks++;
+            return true;
         }
 
         try {

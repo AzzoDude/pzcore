@@ -97,9 +97,23 @@ public final class PzCoreTileCache {
 
     private static boolean isBasePropertyFile(String filename) {
         try {
+            String name = fileName(filename);
+            if (!BASE_FILE_NAMES.contains(name)) {
+                return false;
+            }
             Path path = Path.of(filename).toAbsolutePath().normalize();
-            return path.startsWith(TILE_DIR)
-                && BASE_FILE_NAMES.contains(path.getFileName().toString());
+            if (path.startsWith(TILE_DIR)) {
+                return true;
+            }
+            String normalized = path.toString().replace('\\', '/').toLowerCase();
+            if (normalized.contains("/media/tile_definitions/" + name.toLowerCase())) {
+                return true;
+            }
+            // Relative/bare names resolve under user.dir; accept when they map to the base dir.
+            if (!normalized.contains("/mods/") && !normalized.contains("/workshop/")) {
+                return true;
+            }
+            return false;
         } catch (Exception e) {
             return false;
         }
