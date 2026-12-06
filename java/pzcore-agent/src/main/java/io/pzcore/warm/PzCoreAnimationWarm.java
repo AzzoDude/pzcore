@@ -66,7 +66,8 @@ public final class PzCoreAnimationWarm {
             PzCoreAnimationWarm::warmActionGroup, "pzcore-action-warm"
         );
         thread.setDaemon(true);
-        thread.setPriority(Math.max(Thread.MIN_PRIORITY, Thread.NORM_PRIORITY - 1));
+        // Lowest priority: warmup must never compete with the load thread.
+        thread.setPriority(Thread.MIN_PRIORITY);
         thread.start();
     }
 

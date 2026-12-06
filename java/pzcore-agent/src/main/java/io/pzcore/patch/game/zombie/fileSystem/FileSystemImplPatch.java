@@ -29,10 +29,11 @@ public final class FileSystemImplPatch extends ClassPatch {
             if (method == null || ClassfileSupport.hasCall(method, "io/pzcore/cache/PzCoreAssetBudget", "inflightCap")) {
                 return null;
             }
-            int cap = Integer.getInteger("pzcore.asset.inflight", 384);
             return ClassfileSupport.method(
                 "updateAsyncTransactions", "()V",
-                MethodTransform.transformingCode(ClassfileSupport.replaceBipush(16, cap))
+                MethodTransform.transformingCode(ClassfileSupport.replaceBipushWithCall(
+                    16, "io/pzcore/cache/PzCoreAssetBudget", "inflightCap", "()I"
+                ))
             );
         }
     }

@@ -487,6 +487,24 @@ public final class ClassfileSupport {
         };
     }
 
+    /** Replace every bipush `from` with a static call that pushes the value. */
+    public static CodeTransform replaceBipushWithCall(
+        int from, String owner, String name, String desc
+    ) {
+        return new CodeTransform() {
+            @Override
+            public void accept(CodeBuilder builder, CodeElement element) {
+                if (element instanceof ConstantInstruction c
+                    && c.opcode() == Opcode.BIPUSH
+                    && c.constantValue().equals(from)) {
+                    staticCall(builder, owner, name, desc);
+                } else {
+                    builder.with(element);
+                }
+            }
+        };
+    }
+
     public static CodeTransform insertAfterLastCall(MethodModel method, String owner, String name, String desc, Consumer<CodeBuilder> emit) {
         int total = 0;
         for (CodeElement element : elements(method)) {

@@ -57,4 +57,33 @@ public final class PzCoreAssetBudget {
         }
         return Math.max(4, Math.min(cores - 2, 12));
     }
+
+    private static volatile boolean loading;
+
+    /** The world load window uses the aggressive in-flight cap. */
+    public static void beginLoad() {
+        loading = true;
+    }
+
+    public static void endLoad() {
+        loading = false;
+    }
+
+    /**
+     * Replaces the hardcoded 16 in-flight asset cap in
+     * {@code FileSystemImpl.updateAsyncTransactions}.
+     *
+     * <p>During a world load the barrier is the bottleneck, so allow many
+     * tasks (384 by default). Outside it, keep the queue shallow - about five
+     * tasks per asset thread - so texture decoding does not pile up memory
+     * while the player is just walking around.
+     */
+    public static int inflightCap() {
+        if (loading) {
+            return Integer.getInteger("pzcore.asset.inflight", 384);
+        }
+        return Integer.getInteger(
+            "pzcore.asset.inflight.idle", assetThreads() * 5
+        );
+    }
 }

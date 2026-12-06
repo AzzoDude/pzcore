@@ -3,6 +3,7 @@ package io.pzcore.hook;
 
 import io.pzcore.agent.PzCoreAgent;
 import io.pzcore.agent.PzCoreLog;
+import io.pzcore.cache.PzCoreAssetBudget;
 import io.pzcore.warm.PzCoreAnimationWarm;
 import io.pzcore.ffi.PzCoreFFI;
 import java.lang.reflect.Field;
@@ -48,6 +49,7 @@ public final class PzCoreLoadProfiler {
     public static void beginLoad() {
         PzCoreGameHooks.resetLoadState();
         PzCoreHooks.resetWorldStreamerWait();
+        PzCoreAssetBudget.beginLoad();
         PzCoreAgent.retransformIsoWorld();
         // The prefetch is a background job and keeps running until the cache
         // is warm. Pausing is opt-in; in practice the paused run left the
@@ -157,6 +159,7 @@ public final class PzCoreLoadProfiler {
                 + " stateExit=" + rel(exit, done)
         );
         postDoneNanos = 0L;
+        PzCoreAssetBudget.endLoad();
     }
 
     private static long rel(long value, long base) {
