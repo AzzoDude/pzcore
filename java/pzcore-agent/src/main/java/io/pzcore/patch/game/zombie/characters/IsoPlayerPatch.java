@@ -1,6 +1,7 @@
 package io.pzcore.patch.game.zombie.characters;
 
 import io.pzcore.patch.api.ClassPatch;
+import io.pzcore.patch.api.PatchTarget;
 import io.pzcore.patch.api.ClassfileSupport;
 import io.pzcore.patch.api.PatchContext;
 import io.pzcore.patch.api.PatchStep;
@@ -24,8 +25,8 @@ import java.util.Map;
 import java.util.function.Predicate;
 
 /** Target: {@code zombie/characters/IsoPlayer}. */
+@PatchTarget(target = "zombie/characters/IsoPlayer", early = true)
 public final class IsoPlayerPatch extends ClassPatch {
-    private static final String TARGET = "zombie/characters/IsoPlayer";
     private static final String HUMAN_DESC =
         "(Lzombie/iso/IsoCell;Lzombie/characters/SurvivorDesc;III)V";
     private static final String ZOMBIE_DESC =
@@ -33,7 +34,7 @@ public final class IsoPlayerPatch extends ClassPatch {
     private static final String PROFILER = "io/pzcore/hook/PzCoreLoadProfiler";
 
     public IsoPlayerPatch() {
-        super(TARGET, true, List.of(new Step()));
+        super(List.of(new Step()));
     }
 
     private static final class Step implements PatchStep {
@@ -263,3 +264,4 @@ public final class IsoPlayerPatch extends ClassPatch {
         return false;
     }
 }
+

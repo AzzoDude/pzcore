@@ -1,6 +1,7 @@
 package io.pzcore.patch.game.zombie.core.skinnedmodel;
 
 import io.pzcore.patch.api.ClassPatch;
+import io.pzcore.patch.api.PatchTarget;
 import io.pzcore.patch.api.ClassfileSupport;
 import io.pzcore.patch.api.PatchContext;
 import io.pzcore.patch.api.PatchStep;
@@ -20,6 +21,7 @@ import java.util.List;
  * <p>The stack shape is unchanged: the receiver, name, mesh and
  * {@code ModAnimations} are already on the stack as the helper's arguments.
  */
+@PatchTarget(target = "zombie/core/skinnedmodel/ModelManager", early = true)
 public final class ModelManagerPatch extends ClassPatch {
     private static final String TARGET = "zombie/core/skinnedmodel/ModelManager";
     private static final String LOAD_ANIMS_DESC =
@@ -34,7 +36,7 @@ public final class ModelManagerPatch extends ClassPatch {
     private static final String HELPER = "io/pzcore/warm/PzCoreAnimPolicy";
 
     public ModelManagerPatch() {
-        super(TARGET, true, List.of(new Step()));
+        super(List.of(new Step()));
     }
 
     private static final class Step implements PatchStep {
@@ -71,3 +73,5 @@ public final class ModelManagerPatch extends ClassPatch {
         }
     }
 }
+
+

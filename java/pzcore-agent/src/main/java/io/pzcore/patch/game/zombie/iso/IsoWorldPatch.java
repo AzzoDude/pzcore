@@ -1,6 +1,7 @@
 package io.pzcore.patch.game.zombie.iso;
 
 import io.pzcore.patch.api.ClassPatch;
+import io.pzcore.patch.api.PatchTarget;
 import io.pzcore.patch.api.ClassfileSupport;
 import io.pzcore.patch.api.PatchContext;
 import io.pzcore.patch.api.PatchStep;
@@ -34,6 +35,7 @@ import java.util.function.Predicate;
  * startup, meta-grid retransform hook, tile-definition skip guard and vehicle
  * zone short circuit.
  */
+@PatchTarget(target = "zombie/iso/IsoWorld", early = true)
 public final class IsoWorldPatch extends ClassPatch {
     private static final String TARGET = "zombie/iso/IsoWorld";
     private static final String INIT = "init";
@@ -43,7 +45,7 @@ public final class IsoWorldPatch extends ClassPatch {
     private static final String VEHICLES = "checkVehiclesZones";
 
     public IsoWorldPatch() {
-        super(TARGET, true, List.of(new WorldStep()));
+        super(List.of(new WorldStep()));
     }
 
     private static final class WorldStep implements PatchStep {
@@ -785,3 +787,5 @@ public final class IsoWorldPatch extends ClassPatch {
         return count;
     }
 }
+
+

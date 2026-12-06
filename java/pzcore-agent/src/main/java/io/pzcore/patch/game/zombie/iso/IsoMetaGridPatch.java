@@ -1,6 +1,7 @@
 package io.pzcore.patch.game.zombie.iso;
 
 import io.pzcore.patch.api.ClassPatch;
+import io.pzcore.patch.api.PatchTarget;
 import io.pzcore.patch.api.ClassfileSupport;
 import io.pzcore.patch.api.PatchContext;
 import io.pzcore.patch.api.PatchStep;
@@ -27,6 +28,7 @@ import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 /** Target: {@code zombie/iso/IsoMetaGrid}. */
+@PatchTarget(target = "zombie/iso/IsoMetaGrid")
 public final class IsoMetaGridPatch extends ClassPatch {
     private static final String TARGET = "zombie/iso/IsoMetaGrid";
     private static final String LOADER =
@@ -35,7 +37,7 @@ public final class IsoMetaGridPatch extends ClassPatch {
     private static final String META_GRID = "io/pzcore/meta/PzCoreMetaGrid";
 
     public IsoMetaGridPatch() {
-        super(TARGET, false, List.of(new Step(), new VehicleZoneStep()));
+        super(List.of(new Step(), new VehicleZoneStep()));
     }
 
     private static final class VehicleZoneStep implements PatchStep {
@@ -404,3 +406,5 @@ public final class IsoMetaGridPatch extends ClassPatch {
         return found;
     }
 }
+
+

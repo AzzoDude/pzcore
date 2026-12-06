@@ -1,6 +1,7 @@
 package io.pzcore.patch.game.zombie.core.skinnedmodel.model;
 
 import io.pzcore.patch.api.ClassPatch;
+import io.pzcore.patch.api.PatchTarget;
 import io.pzcore.patch.api.ClassfileSupport;
 import io.pzcore.patch.api.PatchContext;
 import io.pzcore.patch.api.PatchStep;
@@ -17,13 +18,13 @@ import java.lang.classfile.instruction.ReturnInstruction;
 import java.util.List;
 
 /** Target: {@code zombie/core/skinnedmodel/model/Model}. */
+@PatchTarget(target = "zombie/core/skinnedmodel/model/Model", early = true)
 public final class ModelPatch extends ClassPatch {
-    private static final String TARGET = "zombie/core/skinnedmodel/model/Model";
     private static final String DESC = "(Ljava/lang/String;)V";
     private static final String SHADER_CACHE = "io/pzcore/cache/PzCoreShaderCache";
 
     public ModelPatch() {
-        super(TARGET, true, List.of(new Step()));
+        super(List.of(new Step()));
     }
 
     private static final class Step implements PatchStep {
@@ -87,3 +88,4 @@ public final class ModelPatch extends ClassPatch {
         return false;
     }
 }
+

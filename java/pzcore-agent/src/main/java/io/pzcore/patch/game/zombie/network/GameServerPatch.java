@@ -4,24 +4,19 @@ import io.pzcore.patch.api.ClassPatch;
 import io.pzcore.patch.api.ClassfileSupport;
 import io.pzcore.patch.api.PatchContext;
 import io.pzcore.patch.api.PatchStep;
+import io.pzcore.patch.api.PatchTarget;
 import java.lang.classfile.ClassModel;
 import java.lang.classfile.ClassTransform;
 import java.lang.classfile.MethodTransform;
 import java.util.List;
 
-/**
- * Target: {@code zombie/network/GameServer}.
- *
- * Replaces the blocking {@code PortMapper.discover()} call in {@code main}
- * with a bounded-timeout wrapper. Without a UPnP gateway the native discovery
- * blocks for ~11 seconds before boot continues.
- */
+/** Replaces blocking PortMapper.discover() in GameServer.main with bounded-timeout wrapper. */
+@PatchTarget(target = "zombie/network/GameServer")
 public final class GameServerPatch extends ClassPatch {
-    private static final String TARGET = "zombie/network/GameServer";
     private static final String MAIN_DESC = "([Ljava/lang/String;)V";
 
     public GameServerPatch() {
-        super(TARGET, false, List.of(new Step()));
+        super(List.of(new Step()));
     }
 
     private static final class Step implements PatchStep {

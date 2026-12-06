@@ -1,6 +1,7 @@
 package io.pzcore.patch.game.zombie.gameStates;
 
 import io.pzcore.patch.api.ClassPatch;
+import io.pzcore.patch.api.PatchTarget;
 import io.pzcore.patch.api.ClassfileSupport;
 import io.pzcore.patch.api.PatchContext;
 import io.pzcore.patch.api.PatchStep;
@@ -21,8 +22,8 @@ import java.util.List;
 import java.util.function.Predicate;
 
 /** Target: {@code zombie/gameStates/GameLoadingState}. */
+@PatchTarget(target = "zombie/gameStates/GameLoadingState")
 public final class GameLoadingStatePatch extends ClassPatch {
-    private static final String TARGET = "zombie/gameStates/GameLoadingState";
     private static final String PROFILER = "io/pzcore/hook/PzCoreLoadProfiler";
     private static final String PRELOAD = "io/pzcore/hook/PzCoreWorldPreload";
     private static final String UPDATE_DESC =
@@ -33,7 +34,7 @@ public final class GameLoadingStatePatch extends ClassPatch {
         "bWaitForAssetLoadingToFinish2 end";
 
     public GameLoadingStatePatch() {
-        super(TARGET, false, List.of(new GameLoadingStep(), new AdoptStep()));
+        super(List.of(new GameLoadingStep(), new AdoptStep()));
     }
 
     private record Route(
@@ -269,3 +270,4 @@ public final class GameLoadingStatePatch extends ClassPatch {
         return null;
     }
 }
+

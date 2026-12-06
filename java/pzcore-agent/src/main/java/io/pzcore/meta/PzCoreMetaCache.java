@@ -235,15 +235,13 @@ public final class PzCoreMetaCache {
                     return false;
                 }
 
-                // If the menu already built this graph, only link the cells.
+                // If we already built this graph, only link the cells.
                 Prepared p = prepared;
                 boolean usePrepared = p != null
-                    && p.path.toString().equalsIgnoreCase(cache.toString())
-                    && p.size == Files.size(cache)
-                    && p.mtime == Files.getLastModifiedTime(cache).toMillis()
                     && p.signature == signature
                     && p.width == width && p.height == height
-                    && p.minX == minX && p.minY == minY;
+                    && p.minX == minX && p.minY == minY
+                    && p.path.toString().equalsIgnoreCase(cache.toString());
 
                 RoomD[] rooms;
                 BuildingD[] buildings;
@@ -259,11 +257,8 @@ public final class PzCoreMetaCache {
                     cells = p.cells;
                     expectedBuildings = p.expected;
                     built = p.built;
-                    prepared = null;
+                    // Keep prepared for next load (in-memory prebuilt reuse).
                 } else {
-                    if (p != null) {
-                        prepared = null;
-                    }
                     long readStart = System.nanoTime();
                     rooms = readRooms(in);
                     buildings = readBuildings(in);
@@ -274,6 +269,12 @@ public final class PzCoreMetaCache {
                     long buildStart = System.nanoTime();
                     built = buildObjects(rooms, buildings);
                     buildMs = (System.nanoTime() - buildStart) / 1_000_000L;
+
+                    // Cache for next load.
+                    try {
+                        prepared = new Prepared(cache, Files.size(cache), Files.getLastModifiedTime(cache).toMillis(), signature,
+                            width, height, minX, minY, maxX, maxY, "", rooms, buildings, cells, expectedBuildings, built);
+                    } catch (Throwable ignored) {}
                 }
 
                 if (cells.length == 0) {

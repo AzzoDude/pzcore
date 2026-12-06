@@ -1,6 +1,7 @@
 package io.pzcore.patch.game.zombie.iso;
 
 import io.pzcore.patch.api.ClassPatch;
+import io.pzcore.patch.api.PatchTarget;
 import io.pzcore.patch.api.ClassfileSupport;
 import io.pzcore.patch.api.PatchContext;
 import io.pzcore.patch.api.PatchStep;
@@ -13,14 +14,14 @@ import java.lang.classfile.instruction.InvokeInstruction;
 import java.util.List;
 
 /** Target: {@code zombie/iso/IsoChunk}. */
+@PatchTarget(target = "zombie/iso/IsoChunk", early = true)
 public final class IsoChunkPatch extends ClassPatch {
-    private static final String TARGET = "zombie/iso/IsoChunk";
     private static final String READ_DESC =
         "(IILjava/nio/ByteBuffer;)Ljava/nio/ByteBuffer;";
     private static final String WRITE_DESC = "(IILjava/nio/ByteBuffer;)V";
 
     public IsoChunkPatch() {
-        super(TARGET, true, List.of(new ReadStep(), new WriteStep()));
+        super(List.of(new ReadStep(), new WriteStep()));
     }
 
     private static final class ReadStep implements PatchStep {
@@ -89,3 +90,4 @@ public final class IsoChunkPatch extends ClassPatch {
         }
     }
 }
+

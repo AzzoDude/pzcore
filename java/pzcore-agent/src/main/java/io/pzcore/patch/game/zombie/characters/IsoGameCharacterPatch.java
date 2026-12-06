@@ -1,6 +1,7 @@
 package io.pzcore.patch.game.zombie.characters;
 
 import io.pzcore.patch.api.ClassPatch;
+import io.pzcore.patch.api.PatchTarget;
 import io.pzcore.patch.api.ClassfileSupport;
 import io.pzcore.patch.api.PatchContext;
 import io.pzcore.patch.api.PatchStep;
@@ -12,12 +13,12 @@ import java.lang.classfile.instruction.InvokeInstruction;
 import java.util.List;
 
 /** Target: {@code zombie/characters/IsoGameCharacter}. */
+@PatchTarget(target = "zombie/characters/IsoGameCharacter", early = true)
 public final class IsoGameCharacterPatch extends ClassPatch {
-    private static final String TARGET = "zombie/characters/IsoGameCharacter";
     private static final String DESC = "(Lzombie/iso/IsoCell;FFF)V";
 
     public IsoGameCharacterPatch() {
-        super(TARGET, true, List.of(new Step()));
+        super(List.of(new Step()));
     }
 
     private static final class Step implements PatchStep {
@@ -71,3 +72,4 @@ public final class IsoGameCharacterPatch extends ClassPatch {
         }
     }
 }
+

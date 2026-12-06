@@ -1,6 +1,7 @@
 package io.pzcore.patch.game.zombie.scripting;
 
 import io.pzcore.patch.api.ClassPatch;
+import io.pzcore.patch.api.PatchTarget;
 import io.pzcore.patch.api.ClassfileSupport;
 import io.pzcore.patch.api.PatchContext;
 import io.pzcore.patch.api.PatchStep;
@@ -19,13 +20,13 @@ import java.util.List;
  * <p>Caches the script network checksum by file fingerprint so warm boots skip
  * re-reading every script file for SHA hashing.
  */
+@PatchTarget(target = "zombie/scripting/ScriptManager", early = true)
 public final class ScriptManagerPatch extends ClassPatch {
-    private static final String TARGET = "zombie/scripting/ScriptManager";
     private static final String CHECK = "io/pzcore/hook/PzCoreScriptChecksum";
     private static final String CS = "zombie/network/NetChecksum$Checksummer";
 
     public ScriptManagerPatch() {
-        super(TARGET, true, List.of(new Step()));
+        super(List.of(new Step()));
     }
 
     private static final class Step implements PatchStep {
@@ -73,3 +74,4 @@ public final class ScriptManagerPatch extends ClassPatch {
         }
     }
 }
+

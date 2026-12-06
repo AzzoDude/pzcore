@@ -24,6 +24,15 @@ public class ClassPatch {
         this.steps = List.copyOf(steps);
     }
 
+    /** Metadata-driven constructor (use with @PatchTarget). */
+    protected ClassPatch(List<PatchStep> steps) {
+        PatchTarget meta = getClass().getAnnotation(PatchTarget.class);
+        if (meta == null) throw new IllegalStateException("Missing @PatchTarget on " + getClass().getName());
+        this.target = meta.target();
+        this.early = meta.early();
+        this.steps = List.copyOf(steps);
+    }
+
     public String target() {
         return target;
     }

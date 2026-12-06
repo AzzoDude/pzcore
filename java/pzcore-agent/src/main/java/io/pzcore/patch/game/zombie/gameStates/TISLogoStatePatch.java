@@ -1,6 +1,7 @@
 package io.pzcore.patch.game.zombie.gameStates;
 
 import io.pzcore.patch.api.ClassPatch;
+import io.pzcore.patch.api.PatchTarget;
 import io.pzcore.patch.api.ClassfileSupport;
 import io.pzcore.patch.api.PatchContext;
 import io.pzcore.patch.api.PatchStep;
@@ -14,11 +15,11 @@ import java.util.List;
 import java.util.function.Predicate;
 
 /** Target: {@code zombie/gameStates/TISLogoState}. */
+@PatchTarget(target = "zombie/gameStates/TISLogoState")
 public final class TISLogoStatePatch extends ClassPatch {
-    private static final String TARGET = "zombie/gameStates/TISLogoState";
 
     public TISLogoStatePatch() {
-        super(TARGET, false, List.of(new StartupIdleStep()));
+        super(List.of(new StartupIdleStep()));
     }
 
     private record Route(
@@ -130,3 +131,4 @@ public final class TISLogoStatePatch extends ClassPatch {
         }
     }
 }
+

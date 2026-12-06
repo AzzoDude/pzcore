@@ -1,6 +1,7 @@
 package io.pzcore.patch.game.zombie.savefile;
 
 import io.pzcore.patch.api.ClassPatch;
+import io.pzcore.patch.api.PatchTarget;
 import io.pzcore.patch.api.ClassfileSupport;
 import io.pzcore.patch.api.PatchContext;
 import io.pzcore.patch.api.PatchStep;
@@ -19,14 +20,10 @@ import java.util.List;
 import java.util.function.Predicate;
 
 /** Target: {@code zombie/savefile/PlayerDB}. */
+@PatchTarget(target = "zombie/savefile/PlayerDB", early = true)
 public final class PlayerDBPatch extends ClassPatch {
-    private static final String TARGET = "zombie/savefile/PlayerDB";
-    private static final String PROFILER = "io/pzcore/hook/PzCoreLoadProfiler";
-    private static final String LOCAL_DESC = "(I)Z";
-    private static final String LOAD_DESC = "(ILzombie/characters/IsoPlayer;)Z";
-
     public PlayerDBPatch() {
-        super(TARGET, true, List.of(new Step()));
+        super(List.of(new Step()));
     }
 
     private record Route(
@@ -75,43 +72,22 @@ public final class PlayerDBPatch extends ClassPatch {
 
         @Override
         public ClassTransform transform(PatchContext context, ClassModel model) {
-            MethodModel local = ClassfileSupport.method(
-                model, "loadLocalPlayer", LOCAL_DESC
-            );
-            MethodModel load = ClassfileSupport.method(
-                model, "loadPlayer", LOAD_DESC
-            );
+            MethodModel local = ClassfileSupport.method(model, "loadLocalPlayer", "(I)Z");
+            MethodModel load = ClassfileSupport.method(model, "loadPlayer", "(ILzombie/characters/IsoPlayer;)Z");
             if (local == null || load == null || hasProfilerCall(local)) {
                 return null;
             }
 
             List<Route> routes = new ArrayList<>();
 
-            CodeTransform localCode = ClassfileSupport.prepend(
-                builder -> ClassfileSupport.mark(builder, "playerLoadStart")
-            );
-            localCode = chain(localCode, insertAfterLastCall(
-                local, "zombie/characters/IsoPlayer", "<init>",
-                "(Lzombie/iso/IsoCell;)V", "playerCreate"
-            ));
-            routes.add(route(
-                "loadLocalPlayer", LOCAL_DESC,
-                MethodTransform.transformingCode(localCode)
-            ));
+            CodeTransform localCode = ClassfileSupport.prepend(b -> ClassfileSupport.mark(b, "playerLoadStart"));
+            localCode = chain(localCode, insertAfterLastCall(local, "zombie/characters/IsoPlayer", "<init>", "(Lzombie/iso/IsoCell;)V", "playerCreate"));
+            routes.add(route("loadLocalPlayer", "(I)Z", MethodTransform.transformingCode(localCode)));
 
-            CodeTransform loadCode = insertAfterLastCall(
-                load, "zombie/savefile/PlayerDB$IPlayerStore", "load",
-                "(Lzombie/savefile/PlayerDB$PlayerData;)Z", "playerRow"
-            );
-            loadCode = chain(loadCode, insertAfterLastCall(
-                load, "zombie/characters/IsoPlayer", "load",
-                "(Ljava/nio/ByteBuffer;I)V", "playerBytes"
-            ));
+            CodeTransform loadCode = insertAfterLastCall(load, "zombie/savefile/PlayerDB$IPlayerStore", "load", "(Lzombie/savefile/PlayerDB$PlayerData;)Z", "playerRow");
+            loadCode = chain(loadCode, insertAfterLastCall(load, "zombie/characters/IsoPlayer", "load", "(Ljava/nio/ByteBuffer;I)V", "playerBytes"));
             if (loadCode != null) {
-                routes.add(route(
-                    "loadPlayer", LOAD_DESC,
-                    MethodTransform.transformingCode(loadCode)
-                ));
+                routes.add(route("loadPlayer", "(ILzombie/characters/IsoPlayer;)Z", MethodTransform.transformingCode(loadCode)));
             }
             return routes(routes);
         }
@@ -120,7 +96,7 @@ public final class PlayerDBPatch extends ClassPatch {
     private static boolean hasProfilerCall(MethodModel method) {
         for (CodeElement element : ClassfileSupport.elements(method)) {
             if (element instanceof InvokeInstruction call
-                && PROFILER.equals(call.owner().asInternalName())) {
+                && "io/pzcore/hook/PzCoreLoadProfiler".equals(call.owner().asInternalName())) {
                 return true;
             }
         }
@@ -171,3 +147,4 @@ public final class PlayerDBPatch extends ClassPatch {
         return next == null ? first : first.andThen(next);
     }
 }
+

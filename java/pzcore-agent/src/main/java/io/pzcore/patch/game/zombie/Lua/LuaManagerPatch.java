@@ -1,6 +1,7 @@
 package io.pzcore.patch.game.zombie.Lua;
 
 import io.pzcore.patch.api.ClassPatch;
+import io.pzcore.patch.api.PatchTarget;
 import io.pzcore.patch.api.ClassfileSupport;
 import io.pzcore.patch.api.PatchContext;
 import io.pzcore.patch.api.PatchStep;
@@ -22,8 +23,8 @@ import java.util.List;
  * with {@code andThen()} intersects their method filters in the JDK, which
  * would silently drop the cache step.
  */
+@PatchTarget(target = "zombie/Lua/LuaManager", early = true)
 public final class LuaManagerPatch extends ClassPatch {
-    private static final String TARGET = "zombie/Lua/LuaManager";
 
     // 42.22.x and older: loadis(Reader, String, KahluaTable)
     private static final String LUA_LOAD_DESC_3 =
@@ -39,7 +40,7 @@ public final class LuaManagerPatch extends ClassPatch {
             + "Ljava/lang/Object;)Ljava/lang/Object;";
 
     public LuaManagerPatch() {
-        super(TARGET, true, List.of(new ScanStep(), new CacheStep(), new ChecksumStep()));
+        super(List.of(new ScanStep(), new CacheStep(), new ChecksumStep()));
     }
 
     /** Skips directory listings PzCoreLuaScan has already resolved. */
@@ -214,3 +215,4 @@ public final class LuaManagerPatch extends ClassPatch {
             && desc.equals(call.typeSymbol().descriptorString());
     }
 }
+

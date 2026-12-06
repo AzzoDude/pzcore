@@ -14,12 +14,12 @@ use crate::priority;
 use crate::scope::path_scope;
 
 const MAP_WORKERS: usize = 8;
-const MEDIA_WORKERS: usize = 8;
+const MEDIA_WORKERS: usize = 12;
 // anims_X (508 MB) and models_X (304 MB) dominate the first-load asset
 // barrier, so the media budget must cover them plus the usual media.
-const MEDIA_BUDGET_BYTES: u64 = 1280 * 1024 * 1024;
-const SAVE_BUDGET_BYTES: u64 = 512 * 1024 * 1024;
-const MEDIA_MAX_FILE_BYTES: u64 = 4 * 1024 * 1024;
+const MEDIA_BUDGET_BYTES: u64 = 2048 * 1024 * 1024;
+const SAVE_BUDGET_BYTES: u64 = 768 * 1024 * 1024;
+const MEDIA_MAX_FILE_BYTES: u64 = 8 * 1024 * 1024;
 const SAVE_MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
 
 #[derive(Default)]

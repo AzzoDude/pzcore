@@ -1,6 +1,7 @@
 package io.pzcore.patch.game.zombie.iso;
 
 import io.pzcore.patch.api.ClassPatch;
+import io.pzcore.patch.api.PatchTarget;
 import io.pzcore.patch.api.ClassfileSupport;
 import io.pzcore.patch.api.PatchContext;
 import io.pzcore.patch.api.PatchStep;
@@ -18,13 +19,13 @@ import java.util.List;
 import java.util.function.Predicate;
 
 /** Target: {@code zombie/iso/IsoCell}. */
+@PatchTarget(target = "zombie/iso/IsoCell", early = true)
 public final class IsoCellPatch extends ClassPatch {
-    private static final String TARGET = "zombie/iso/IsoCell";
     private static final String PROFILER = "io/pzcore/hook/PzCoreLoadProfiler";
     private static final String LOAD_DESC = "(I)Z";
 
     public IsoCellPatch() {
-        super(TARGET, true, List.of(new Step()));
+        super(List.of(new Step()));
     }
 
     private record Route(
@@ -161,3 +162,4 @@ public final class IsoCellPatch extends ClassPatch {
         return next == null ? first : first.andThen(next);
     }
 }
+

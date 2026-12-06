@@ -1,6 +1,7 @@
 package io.pzcore.patch.game.zombie;
 
 import io.pzcore.patch.api.ClassPatch;
+import io.pzcore.patch.api.PatchTarget;
 import io.pzcore.patch.api.ClassfileSupport;
 import io.pzcore.patch.api.PatchContext;
 import io.pzcore.patch.api.PatchStep;
@@ -14,11 +15,11 @@ import java.lang.classfile.instruction.InvokeInstruction;
 import java.util.List;
 
 /** Target: {@code zombie/ZomboidFileSystem}. */
+@PatchTarget(target = "zombie/ZomboidFileSystem", early = true)
 public final class ZomboidFileSystemPatch extends ClassPatch {
-    private static final String TARGET = "zombie/ZomboidFileSystem";
 
     public ZomboidFileSystemPatch() {
-        super(TARGET, true, List.of(new Step()));
+        super(List.of(new Step()));
     }
 
     private static final class Step implements PatchStep {
@@ -122,3 +123,4 @@ public final class ZomboidFileSystemPatch extends ClassPatch {
         return false;
     }
 }
+

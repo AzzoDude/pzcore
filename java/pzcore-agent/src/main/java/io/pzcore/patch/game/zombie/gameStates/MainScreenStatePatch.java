@@ -1,6 +1,7 @@
 package io.pzcore.patch.game.zombie.gameStates;
 
 import io.pzcore.patch.api.ClassPatch;
+import io.pzcore.patch.api.PatchTarget;
 import io.pzcore.patch.api.ClassfileSupport;
 import io.pzcore.patch.api.PatchContext;
 import io.pzcore.patch.api.PatchStep;
@@ -15,13 +16,13 @@ import java.util.List;
 import java.util.function.Predicate;
 
 /** Target: {@code zombie/gameStates/MainScreenState}. */
+@PatchTarget(target = "zombie/gameStates/MainScreenState")
 public final class MainScreenStatePatch extends ClassPatch {
-    private static final String TARGET = "zombie/gameStates/MainScreenState";
     private static final String STATE_ACTION =
         "zombie/gameStates/GameStateMachine$StateAction";
 
     public MainScreenStatePatch() {
-        super(TARGET, false, List.of(
+        super(List.of(
             new StartupIdleStep(),
             new MenuLuaWarmStep(),
             new MenuWorldPreloadStep()
@@ -213,3 +214,4 @@ public final class MainScreenStatePatch extends ClassPatch {
         }
     }
 }
+

@@ -1,6 +1,7 @@
 package io.pzcore.patch.game.zombie.characters.action;
 
 import io.pzcore.patch.api.ClassPatch;
+import io.pzcore.patch.api.PatchTarget;
 import io.pzcore.patch.api.ClassfileSupport;
 import io.pzcore.patch.api.PatchContext;
 import io.pzcore.patch.api.PatchStep;
@@ -10,13 +11,13 @@ import java.lang.reflect.AccessFlag;
 import java.util.List;
 
 /** Target: {@code zombie/characters/action/ActionGroup}. */
+@PatchTarget(target = "zombie/characters/action/ActionGroup", early = true)
 public final class ActionGroupPatch extends ClassPatch {
-    private static final String TARGET = "zombie/characters/action/ActionGroup";
     private static final String DESC =
         "(Ljava/lang/String;)Lzombie/characters/action/ActionGroup;";
 
     public ActionGroupPatch() {
-        super(TARGET, true, List.of(new Step()));
+        super(List.of(new Step()));
     }
 
     private static final class Step implements PatchStep {
@@ -38,3 +39,4 @@ public final class ActionGroupPatch extends ClassPatch {
         }
     }
 }
+

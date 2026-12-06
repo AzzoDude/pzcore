@@ -1,6 +1,7 @@
 package io.pzcore.patch.game.zombie.iso;
 
 import io.pzcore.patch.api.ClassPatch;
+import io.pzcore.patch.api.PatchTarget;
 import io.pzcore.patch.api.ClassfileSupport;
 import io.pzcore.patch.api.PatchContext;
 import io.pzcore.patch.api.PatchStep;
@@ -15,12 +16,11 @@ import java.lang.classfile.instruction.IncrementInstruction;
 import java.util.List;
 
 /** Target: {@code zombie/iso/IsoMetaGrid$MetaGridLoaderThread}. */
+@PatchTarget(target = "zombie/iso/IsoMetaGrid$MetaGridLoaderThread")
 public final class IsoMetaGridMetaGridLoaderThreadPatch extends ClassPatch {
-    private static final String TARGET =
-        "zombie/iso/IsoMetaGrid$MetaGridLoaderThread";
 
     public IsoMetaGridMetaGridLoaderThreadPatch() {
-        super(TARGET, false, List.of(new Step()));
+        super(List.of(new Step()));
     }
 
     private static final class Step implements PatchStep {
@@ -79,3 +79,4 @@ public final class IsoMetaGridMetaGridLoaderThreadPatch extends ClassPatch {
         return Math.max(2, Math.min(32, threads));
     }
 }
+

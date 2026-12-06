@@ -4,6 +4,7 @@ import io.pzcore.patch.api.ClassPatch;
 import io.pzcore.patch.api.ClassfileSupport;
 import io.pzcore.patch.api.PatchContext;
 import io.pzcore.patch.api.PatchStep;
+import io.pzcore.patch.api.PatchTarget;
 import java.lang.classfile.ClassModel;
 import java.lang.classfile.ClassTransform;
 import java.lang.classfile.MethodTransform;
@@ -11,12 +12,12 @@ import java.lang.classfile.Opcode;
 import java.util.List;
 
 /** Target: {@code zombie/modding/ActiveMods}. */
+@PatchTarget(target = "zombie/modding/ActiveMods", early = true)
 public final class ActiveModsPatch extends ClassPatch {
-    private static final String TARGET = "zombie/modding/ActiveMods";
     private static final String DESC = "(Lzombie/modding/ActiveMods;)Z";
 
     public ActiveModsPatch() {
-        super(TARGET, true, List.of(new Step()));
+        super(List.of(new Step()));
     }
 
     private static final class Step implements PatchStep {

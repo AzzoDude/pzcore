@@ -1,6 +1,7 @@
 package io.pzcore.patch.game.zombie.core.textures;
 
 import io.pzcore.patch.api.ClassPatch;
+import io.pzcore.patch.api.PatchTarget;
 import io.pzcore.patch.api.ClassfileSupport;
 import io.pzcore.patch.api.PatchContext;
 import io.pzcore.patch.api.PatchStep;
@@ -10,12 +11,11 @@ import java.lang.classfile.MethodTransform;
 import java.util.List;
 
 /** Target: {@code zombie/core/textures/TextureIDAssetManager}. */
+@PatchTarget(target = "zombie/core/textures/TextureIDAssetManager", early = true)
 public final class TextureIDAssetManagerPatch extends ClassPatch {
-    private static final String TARGET =
-        "zombie/core/textures/TextureIDAssetManager";
 
     public TextureIDAssetManagerPatch() {
-        super(TARGET, true, List.of(new Step()));
+        super(List.of(new Step()));
     }
 
     private static final class Step implements PatchStep {
@@ -48,3 +48,4 @@ public final class TextureIDAssetManagerPatch extends ClassPatch {
         }
     }
 }
+
