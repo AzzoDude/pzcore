@@ -76,7 +76,24 @@ public final class PzCoreClassWarm {
         "zombie.ZomboidFileSystem",
         // loading state
         "zombie.gameStates.GameLoadingState",
-        "zombie.gameStates.GameLoadingState$1"
+        "zombie.gameStates.GameLoadingState$1",
+        // entity engine: GameEntityManager.Init builds all of this on the
+        // first save load (multi-second on the client otherwise)
+        "zombie.entity.GameEntityManager",
+        "zombie.entity.Engine",
+        "zombie.entity.EngineSystem",
+        "zombie.entity.CustomBuckets",
+        "zombie.entity.components.crafting.CraftLogicSystem",
+        "zombie.entity.components.crafting.MashingLogicSystem",
+        "zombie.entity.components.crafting.FurnaceLogicSystem",
+        "zombie.entity.components.resources.LogisticsSystem",
+        "zombie.entity.components.resources.ResourceUpdateSystem",
+        "zombie.entity.components.fluids.FluidContainerUpdateSystem",
+        "zombie.entity.MetaEntitySystem",
+        "zombie.entity.InventoryItemSystem",
+        "zombie.entity.UsingPlayerUpdateSystem",
+        "zombie.entity.system.RenderLastSystem",
+        "zombie.entity.EntityDebugger"
     };
 
     private PzCoreClassWarm() {}

@@ -19,11 +19,12 @@ import java.lang.reflect.Method;
  * <p>Modes ({@code -Dpzcore.preloadWorld=...}):
  *
  * <ul>
- *   <li>{@code off} (default): completely inert.
- *   <li>{@code probe}: preload in the background. A Continue pressed while the
- *       preload is still running adopts it. Once it is ready it is left parked
- *       and a Continue runs the stock load (which is now warm).
- *   <li>{@code on}: also adopt a preload that has already finished.
+ *   <li>{@code on} (default): preload in the background and adopt it when
+ *       Continue is pressed, even if the preload already finished.
+ *   <li>{@code probe}: preload in the background; adopt only while it is
+ *       still running. Once ready it is left parked and Continue runs the
+ *       stock load (which is now warm).
+ *   <li>{@code off}: completely inert.
  * </ul>
  *
  * <p>The stock loader is used unmodified. It claims the Lua owner thread in
@@ -40,7 +41,7 @@ public final class PzCoreWorldPreload {
     private enum Phase { IDLE, RUNNING, READY, FAILED, DONE }
 
     private static final String MODE =
-        System.getProperty("pzcore.preloadWorld", "off").trim().toLowerCase();
+        System.getProperty("pzcore.preloadWorld", "on").trim().toLowerCase();
     private static final boolean ENABLED =
         !MODE.isEmpty() && !"off".equals(MODE) && !"false".equals(MODE);
     private static final boolean ADOPT_READY =

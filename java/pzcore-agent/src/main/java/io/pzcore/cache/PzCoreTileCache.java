@@ -563,7 +563,7 @@ public final class PzCoreTileCache {
     /** Risky opt-in: skip LoadTileDefinitions for base files only after a previous successful in-process load. */
     public static synchronized boolean shouldSkipTileDefinitions(String filename) {
         if (filename == null) return false;
-        if (!Boolean.parseBoolean(System.getProperty("pzcore.tiledefs.skip", "true"))) return false;
+        if (!Boolean.parseBoolean(System.getProperty("pzcore.tiledefs.skip", "false"))) return false;
         refreshWorld();
         if (!isBasePropertyFile(filename)) return false;
         return defsLoadedOnce && loaded && !tainted;
