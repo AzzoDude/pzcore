@@ -1,18 +1,18 @@
 package io.pzcore.agent;
 
-
-
-import io.pzcore.agent.GamePatchTransformer;
-import io.pzcore.cache.PzCoreTileJit;
-import io.pzcore.cache.CacheStore;
 import io.pzcore.ffi.PzCoreFFI;
+import io.pzcore.patch.PzCorePatches;
+import io.pzcore.patch.api.PatchApp;
 import java.lang.instrument.Instrumentation;
 import java.util.ArrayList;
 import java.util.List;
 
+/**
+ * Agent entry point. Composes the patch app and the boot plugins; the actual
+ * work lives in {@link PzCoreAgentPlugins} and {@link io.pzcore.patch.plugin}.
+ */
 public final class PzCoreAgent {
     private static volatile Instrumentation instrumentation;
-    private static volatile GamePatchTransformer transformer;
     private static volatile boolean loadPrefetchStarted;
 
     private PzCoreAgent() {}
@@ -34,97 +34,13 @@ public final class PzCoreAgent {
         }
 
         PzCoreLog.info("agent starting on " + Thread.currentThread().getName());
-
-        CacheStore.migrateLegacy();
-        try {
-            int abi = PzCoreFFI.abiVersion();
-            PzCoreLog.info("native ABI = " + abi);
-            if (abi != PzCoreFFI.ABI_VERSION) {
-                // Never abort game startup for an optional performance mod.
-                PzCoreLog.warn(
-                    "native ABI mismatch: agent=" + PzCoreFFI.ABI_VERSION
-                        + " native=" + abi + "; PzCore disabled"
-                );
-                return;
-            }
-
-            PzCoreLog.info("plugins = " + String.join(", ", PzCoreFFI.plugins()));
-        } catch (Throwable t) {
-            PzCoreLog.warn("native init failed, PzCore disabled: " + t);
-            return;
-        }
-
         instrumentation = inst;
 
-        // Start the prefetch at JVM boot on below-normal threads. The load
-        // screen pauses it, so it can use the whole boot window instead of
-        // racing a short logo/menu window.
-        startLoadPrefetch();
-
-        // Dedicated server has no main menu/logo states, so trigger warmups here.
-        if (PzCoreModState.isServerMode()) {
-            // Start warmups in parallel (each is async / cheap to kick off).
-            try { io.pzcore.meta.PzCoreMetaCache.preloadAsync(); } catch (Throwable ignored) {}
-            try { io.pzcore.cache.PzCoreTileCache.prereadAsync(); } catch (Throwable ignored) {}
-            // The player animation set is only parsed when a player joins; on a
-            // server, parsing it at boot just steals I/O from the asset phase.
-            // Opt-in only on server: -Dpzcore.anim.server=true
-            if (Boolean.getBoolean("pzcore.anim.server")) {
-                try { io.pzcore.warm.PzCoreAnimationWarm.warmAsync(); } catch (Throwable ignored) {}
-            }
-            try { io.pzcore.warm.PzCoreClassWarm.warmAsync(); } catch (Throwable ignored) {}
-            PzCoreLog.info("server warmups started");
-        } else {
-            // Client: start meta cache preload early (before logo/menu) so the
-            // first save load can reuse the prebuilt grid.
-            try { io.pzcore.meta.PzCoreMetaCache.preloadAsync(); } catch (Throwable ignored) {}
-        }
-
-        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-            try {
-                long[] cache = PzCoreFFI.chunkCacheStats();
-                long[] load = PzCoreFFI.loadStats();
-                PzCoreLog.info(
-                    "summary loadChunks=" + load[0]
-                        + " cacheHits=" + cache[0]
-                        + " cacheMisses=" + cache[1]
-                        + " prefetched=" + cache[2]
-                        + " saved=" + cache[5]
-                        + " entries=" + cache[4]
-                );
-            } catch (Throwable ignored) {
-                // Diagnostics only.
-            }
-            try { io.pzcore.cache.PzCoreLuaBytecode.logStats(); } catch (Throwable ignored) {}
-        }, "pzcore-summary"));
-
-        try {
-            GamePatchTransformer patchTransformer = new GamePatchTransformer();
-            transformer = patchTransformer;
-            inst.addTransformer(patchTransformer, true);
-
-            // Some classes are already linked before premain in some launches.
-            // Retransform the manifest's early entries so their hooks are live.
-            for (Class<?> type : inst.getAllLoadedClasses()) {
-                String name = type.getName();
-                if (!patchTransformer.isEarlyClass(name.replace('.', '/'))) {
-                    continue;
-                }
-                try {
-                    inst.retransformClasses(type);
-                    PzCoreLog.info("retransformed early-loaded " + name);
-                } catch (Throwable t) {
-                    PzCoreLog.warn("early retransform failed for " + name + ": " + t);
-                }
-            }
-        } catch (Throwable t) {
-            PzCoreLog.warn("agent setup failed, PzCore disabled: " + t);
-            return;
-        }
-
-        PzCoreStatus.start(PzCoreFFI.ABI_VERSION);
-        PzCoreTileJit.install();
-        PzCoreLog.info("chunk cache transformer armed");
+        PatchApp.create()
+            .insertResource(Instrumentation.class, inst)
+            .addPlugins(PzCorePatches.plugins())
+            .addPlugins(PzCoreAgentPlugins.all())
+            .run();
     }
 
     /**
@@ -175,6 +91,25 @@ public final class PzCoreAgent {
         }
     }
 
+    /** Shutdown hook body: one summary line of cache and load statistics. */
+    public static void shutdownSummary() {
+        try {
+            long[] cache = PzCoreFFI.chunkCacheStats();
+            long[] load = PzCoreFFI.loadStats();
+            PzCoreLog.info(
+                "summary loadChunks=" + load[0]
+                    + " cacheHits=" + cache[0]
+                    + " cacheMisses=" + cache[1]
+                    + " prefetched=" + cache[2]
+                    + " saved=" + cache[5]
+                    + " entries=" + cache[4]
+            );
+        } catch (Throwable ignored) {
+            // Diagnostics only.
+        }
+        try { io.pzcore.cache.PzCoreLuaBytecode.logStats(); } catch (Throwable ignored) {}
+    }
+
     /**
      * Late retransform used just before IsoMetaGrid.CreateStep1. In some
      * launches the grid class is already loaded before the agent transformer
@@ -217,14 +152,6 @@ public final class PzCoreAgent {
     }
 
     /**
-     * Class internal name for a manifest id. Class remapping is no longer
-     * supported, so the built-in target is the only value.
-     */
-    private static String manifestClass(String id, String fallback) {
-        return fallback;
-    }
-
-    /**
      * Late retransform used before tile definitions are parsed. PZ has shown
      * cases where the early IsoWorld transform is not the copy used by the
      * loading thread; retransforming the loaded class closes that gap.
@@ -250,5 +177,13 @@ public final class PzCoreAgent {
                 }
             }
         }
+    }
+
+    /**
+     * Class internal name for a manifest id. Class remapping is no longer
+     * supported, so the built-in target is the only value.
+     */
+    private static String manifestClass(String id, String fallback) {
+        return fallback;
     }
 }

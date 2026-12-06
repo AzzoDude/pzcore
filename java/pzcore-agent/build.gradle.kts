@@ -109,9 +109,9 @@ tasks.register<Copy>("distAgent") {
  * transforms before they turn into no-ops in game.
  *
  * <p>verifyPatches also compares the sha256 of every patched class against
- * build/verify/golden.txt, so refactors must be byte-identical.
+ * build/verify/baseline.txt, so refactors must be byte-identical.
  */
-val goldenPath = layout.buildDirectory.file("verify/golden.txt")
+val baselinePath = layout.buildDirectory.file("verify/baseline.txt")
     .map { it.asFile.absolutePath }
 
 tasks.register<JavaExec>("verifyPatches") {
@@ -125,21 +125,21 @@ tasks.register<JavaExec>("verifyPatches") {
     // resolves referenced game types when it writes stack maps.
     classpath = sourceSets.main.get().runtimeClasspath + files(gameJar)
     mainClass.set("io.pzcore.verify.VerifyPatches")
-    argumentProviders.add(CommandLineArgumentProvider { listOf(gameJar.get(), "--check", goldenPath.get()) })
+    argumentProviders.add(CommandLineArgumentProvider { listOf(gameJar.get(), "--check", baselinePath.get()) })
     onlyIf { file(gameJar.get()).exists() }
     notCompatibleWithConfigurationCache("Resolves the game jar path at execution time")
 }
 
-tasks.register<JavaExec>("goldenPatches") {
+tasks.register<JavaExec>("updateBaseline") {
     group = "verification"
-    description = "Records sha256 of every patched class into build/verify/golden.txt"
+    description = "Records sha256 of every patched class into build/verify/baseline.txt"
     dependsOn(tasks.named("classes"))
     val gameJar = providers.environmentVariable("PZ_GAME_JAR").orElse(
         "C:/Program Files (x86)/Steam/steamapps/common/ProjectZomboid/projectzomboid.jar"
     )
     classpath = sourceSets.main.get().runtimeClasspath + files(gameJar)
     mainClass.set("io.pzcore.verify.VerifyPatches")
-    argumentProviders.add(CommandLineArgumentProvider { listOf(gameJar.get(), "--write", goldenPath.get()) })
+    argumentProviders.add(CommandLineArgumentProvider { listOf(gameJar.get(), "--write", baselinePath.get()) })
     onlyIf { file(gameJar.get()).exists() }
     notCompatibleWithConfigurationCache("Resolves the game jar path at execution time")
 }

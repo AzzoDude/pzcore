@@ -1,16 +1,16 @@
 package io.pzcore.agent;
 
-import io.pzcore.patch.PzCorePatches;
-import io.pzcore.patch.api.PatchApp;
 import io.pzcore.patch.api.PatchRegistry;
 import java.lang.instrument.ClassFileTransformer;
 import java.security.ProtectionDomain;
 
-/** Routes classes to the class patches declared by {@link PzCorePatches}. */
+/** Routes classes to the resolved class patches. */
 public final class GamePatchTransformer implements ClassFileTransformer {
-    private final PatchRegistry registry = PatchApp.create()
-        .addPlugins(PzCorePatches.plugins())
-        .build();
+    private final PatchRegistry registry;
+
+    public GamePatchTransformer(PatchRegistry registry) {
+        this.registry = registry;
+    }
 
     @Override
     public byte[] transform(

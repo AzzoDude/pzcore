@@ -11,20 +11,26 @@ import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.Set;
+import java.util.function.Consumer;
 
 /**
  * Patch composition root, mirroring Bevy's {@code App}.
  *
- * <p>Plugins register patches; {@link #resolve()} then applies
- * {@link ClassPatch#requires()} recursively (like {@code #[require(...)]})
- * and drops steps whose sibling step requirement is missing. The result is
- * immutable and fed to {@link PatchFactory}.
+ * <p>Plugins register patches and startup actions. {@link #resolve()} applies
+ * {@link ClassPatch#requires()} recursively (like {@code #[require(...)]}) and
+ * drops steps whose sibling step requirement is missing. {@link #run()} then
+ * builds the registry, publishes it as a resource and executes the startup
+ * actions in plugin order.
+ *
+ * <p>Resources are keyed by type, like Bevy's {@code Resource}.
  */
 public final class PatchApp {
     private final List<PatchPlugin> plugins = new ArrayList<>();
-    private final Map<String, Object> resources = new HashMap<>();
+    private final Map<Class<?>, Object> resources = new HashMap<>();
     private final List<ClassPatch> patches = new ArrayList<>();
+    private final List<Consumer<PatchApp>> startup = new ArrayList<>();
     private List<ClassPatch> resolved;
+    private boolean halted;
 
     private PatchApp() {}
 
@@ -53,14 +59,29 @@ public final class PatchApp {
         return this;
     }
 
-    public <T> PatchApp insertResource(String key, T value) {
-        resources.put(key, value);
+    /** Queues work for {@link #run()}, after all plugins are built. */
+    public PatchApp onStartup(Consumer<PatchApp> action) {
+        startup.add(action);
         return this;
     }
 
-    @SuppressWarnings("unchecked")
-    public <T> T resource(String key) {
-        return (T) resources.get(key);
+    public <T> PatchApp insertResource(Class<T> type, T value) {
+        resources.put(type, value);
+        return this;
+    }
+
+    public <T> T resource(Class<T> type) {
+        Object value = resources.get(type);
+        return value == null ? null : type.cast(value);
+    }
+
+    /** Stops the remaining startup actions (a failed precondition). */
+    public void halt() {
+        halted = true;
+    }
+
+    public boolean isHalted() {
+        return halted;
     }
 
     /** Collects all plugin patches, resolving requirements. Idempotent. */
@@ -77,6 +98,22 @@ public final class PatchApp {
 
     public PatchRegistry build() {
         return PatchFactory.create(resolve());
+    }
+
+    /**
+     * Builds the registry and runs the startup schedule. The registry is
+     * available to startup actions as a {@link PatchRegistry} resource.
+     */
+    public PatchRegistry run() {
+        PatchRegistry registry = build();
+        insertResource(PatchRegistry.class, registry);
+        for (Consumer<PatchApp> action : startup) {
+            if (halted) {
+                break;
+            }
+            action.accept(this);
+        }
+        return registry;
     }
 
     /**
