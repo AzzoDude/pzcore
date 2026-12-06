@@ -216,6 +216,12 @@ public final class PzCoreLoadProfiler {
             phaseStart = now;
         }
 
+        // Warm map-zone file parse cache early (multithreaded) so OnLoadMapZones
+        // does less I/O/parsing work. Safe: read-only, no registration.
+        if ("metaSetup".equals(phase) || "metaScan".equals(phase)) {
+            try { PzCoreMapZones.prewarmAsync(); } catch (Throwable ignored) {}
+        }
+
         // Mods and tile definitions are ready here, and the main thread still
         // has the meta-grid wait, map-zones Lua and streaming to do. Start the
         // action-group parse in that window so the player does not pay it.

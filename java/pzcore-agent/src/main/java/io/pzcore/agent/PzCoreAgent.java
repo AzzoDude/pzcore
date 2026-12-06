@@ -63,8 +63,10 @@ public final class PzCoreAgent {
 
         // Dedicated server has no main menu/logo states, so trigger warmups here.
         if (PzCoreModState.isServerMode()) {
+            // Start warmups in parallel (each is async / cheap to kick off).
             try { io.pzcore.meta.PzCoreMetaCache.preloadAsync(); } catch (Throwable ignored) {}
             try { io.pzcore.cache.PzCoreTileCache.prereadAsync(); } catch (Throwable ignored) {}
+            try { io.pzcore.hook.PzCoreMapZones.prewarmAsync(); } catch (Throwable ignored) {}
             // The player animation set is only parsed when a player joins; on a
             // server, parsing it at boot just steals I/O from the asset phase.
             if (!Boolean.getBoolean("pzcore.anim.server")) {

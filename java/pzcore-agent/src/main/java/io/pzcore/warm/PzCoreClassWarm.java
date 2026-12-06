@@ -2,6 +2,10 @@ package io.pzcore.warm;
 
 
 import io.pzcore.agent.PzCoreLog;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 /**
  * Loads the classes used by the load path while the menu is up.
  *
@@ -93,22 +97,38 @@ public final class PzCoreClassWarm {
 
     private static void warm() {
         long start = System.nanoTime();
-        int loaded = 0;
-        int missing = 0;
+        AtomicInteger loaded = new AtomicInteger();
+        AtomicInteger missing = new AtomicInteger();
         ClassLoader loader = PzCoreClassWarm.class.getClassLoader();
 
+        int n = Math.max(2, Math.min(Runtime.getRuntime().availableProcessors(), 8));
+        ExecutorService ex = Executors.newFixedThreadPool(n, r -> {
+            Thread t = new Thread(r, "pzcore-class-warm");
+            t.setDaemon(true);
+            t.setPriority(Math.max(Thread.MIN_PRIORITY, Thread.NORM_PRIORITY - 1));
+            return t;
+        });
         for (String name : CLASSES) {
-            try {
-                Class.forName(name, false, loader);
-                loaded++;
-            } catch (Throwable t) {
-                missing++;
-            }
+            ex.submit(() -> {
+                try {
+                    Class.forName(name, false, loader);
+                    loaded.incrementAndGet();
+                } catch (Throwable t) {
+                    missing.incrementAndGet();
+                }
+            });
+        }
+        ex.shutdown();
+        try {
+            ex.awaitTermination(30, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
 
         PzCoreLog.info(
-            "class warm loaded=" + loaded
-                + " missing=" + missing
+            "class warm loaded=" + loaded.get()
+                + " missing=" + missing.get()
+                + " threads=" + n
                 + " ms=" + ((System.nanoTime() - start) / 1_000_000L)
         );
     }
