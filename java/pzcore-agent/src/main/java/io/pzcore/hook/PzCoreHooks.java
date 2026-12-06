@@ -393,14 +393,21 @@ public final class PzCoreHooks {
      * <p>Takes the streamer instance as an argument so it is stack-compatible
      * with the instance call it replaces (a static {@code ()Z} replacement
      * would leave the receiver on the stack and corrupt the method).
+     *
+     * <p>Waits fully by default: cutting the wait short left the player spawn
+     * square null ({@code can't create player ... because the square is null}).
+     * A cap is opt-in with {@code -Dpzcore.worldstreamer.timeoutMs=N}; a full
+     * skip is {@code -Dpzcore.worldstreamer.skip=true}.
      */
     public static boolean worldStreamerBusy(Object streamer) {
         if (Boolean.getBoolean("pzcore.worldstreamer.skip")) return false;
         if (streamer == null) return false;
-        long now = System.nanoTime();
-        if (worldStreamerWaitStart == 0L) worldStreamerWaitStart = now;
-        long timeoutMs = Long.getLong("pzcore.worldstreamer.timeoutMs", 1000L);
-        if ((now - worldStreamerWaitStart) / 1_000_000L > timeoutMs) return false;
+        long timeoutMs = Long.getLong("pzcore.worldstreamer.timeoutMs", 0L);
+        if (timeoutMs > 0L) {
+            long now = System.nanoTime();
+            if (worldStreamerWaitStart == 0L) worldStreamerWaitStart = now;
+            if ((now - worldStreamerWaitStart) / 1_000_000L > timeoutMs) return false;
+        }
         try {
             return Boolean.TRUE.equals(
                 streamer.getClass().getMethod("isBusy").invoke(streamer)

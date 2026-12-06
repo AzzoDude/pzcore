@@ -173,7 +173,11 @@ public final class PzCoreMetaCache {
             }
         } catch (Throwable t) {
             preloadStarted = false;
-            PzCoreLog.warn("meta cache preload failed: " + t);
+            Throwable cause = t;
+            while (cause.getCause() != null && cause.getCause() != cause) {
+                cause = cause.getCause();
+            }
+            PzCoreLog.warn("meta cache preload failed: " + cause);
         }
     }
 
