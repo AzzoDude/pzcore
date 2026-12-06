@@ -100,7 +100,7 @@ public final class IsoMetaGridPatch extends ClassPatch {
                 if (anchor >= 0) {
                     // Run the index-based insert before the property-based
                     // transforms so the index still matches the original code.
-                    code = chain(code, insertAfterIndex(anchor, builder -> {
+                    code = ClassfileSupport.chain(code, insertAfterIndex(anchor, builder -> {
                         ClassfileSupport.mark(builder, "metaSetup");
                         builder.aload(0);
                         ClassfileSupport.staticCall(
@@ -114,11 +114,11 @@ public final class IsoMetaGridPatch extends ClassPatch {
                     }));
                 }
                 if (threads != 8) {
-                    code = chain(code, replaceBipush8(createStep1, threads));
+                    code = ClassfileSupport.chain(code, replaceBipush8(createStep1, threads));
                     if (!hasCall(
                         createStep1, META_CACHE, "ensureThreadArray"
                     )) {
-                        code = chain(code, ClassfileSupport.prepend(builder -> {
+                        code = ClassfileSupport.chain(code, ClassfileSupport.prepend(builder -> {
                             builder.aload(0);
                             builder.bipush(threads);
                             ClassfileSupport.staticCall(
@@ -142,7 +142,7 @@ public final class IsoMetaGridPatch extends ClassPatch {
                         && ret.opcode() == Opcode.RETURN
                 );
                 if (lastReturn >= 0) {
-                    code = chain(code, insertBeforeIndex(
+                    code = ClassfileSupport.chain(code, insertBeforeIndex(
                         lastReturn,
                         builder -> {
                             builder.aload(0);
@@ -154,10 +154,10 @@ public final class IsoMetaGridPatch extends ClassPatch {
                     ));
                 }
                 if (threads != 8) {
-                    code = chain(code, replaceBipush8(createStep2, threads));
+                    code = ClassfileSupport.chain(code, replaceBipush8(createStep2, threads));
                 }
                 if (!hasCall(createStep2, META_CACHE, "wasLoaded")) {
-                    code = chain(code, ClassfileSupport.prepend(builder -> {
+                    code = ClassfileSupport.chain(code, ClassfileSupport.prepend(builder -> {
                         builder.aload(0);
                         ClassfileSupport.staticCall(
                             builder, META_CACHE, "wasLoaded",
@@ -406,5 +406,6 @@ public final class IsoMetaGridPatch extends ClassPatch {
         return found;
     }
 }
+
 
 

@@ -369,4 +369,34 @@ public final class ClassfileSupport {
             }
         };
     }
+
+    public static boolean isCall(CodeElement element, String owner, String name, String desc) {
+        return element instanceof InvokeInstruction call
+            && owner.equals(call.owner().asInternalName())
+            && name.equals(call.name().stringValue())
+            && desc.equals(call.typeSymbol().descriptorString());
+    }
+
+    public static CodeTransform chain(CodeTransform first, CodeTransform next) {
+        if (first == null) return next;
+        return next == null ? first : first.andThen(next);
+    }
+
+    /** Insert mark/callback after the last matching invoke in a method. */
+    public static CodeTransform insertAfterLastCall(MethodModel method, String owner, String name, String desc, Consumer<CodeBuilder> emit) {
+        int total = 0;
+        for (CodeElement element : elements(method)) {
+            if (isCall(element, owner, name, desc)) total++;
+        }
+        if (total == 0) return null;
+        int last = total;
+        return new CodeTransform() {
+            private int seen;
+            @Override
+            public void accept(CodeBuilder builder, CodeElement element) {
+                builder.with(element);
+                if (isCall(element, owner, name, desc) && ++seen == last) emit.accept(builder);
+            }
+        };
+    }
 }
