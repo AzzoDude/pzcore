@@ -387,18 +387,24 @@ public final class PzCoreHooks {
     /** Reset the bounded WorldStreamer wait window at each load. */
     public static void resetWorldStreamerWait() { worldStreamerWaitStart = 0L; }
 
-    /** Replacement for WorldStreamer.isBusy() in the load loop (bounded wait). */
-    public static boolean worldStreamerBusy() {
+    /**
+     * Replacement for {@code WorldStreamer.isBusy()} in the load loop.
+     *
+     * <p>Takes the streamer instance as an argument so it is stack-compatible
+     * with the instance call it replaces (a static {@code ()Z} replacement
+     * would leave the receiver on the stack and corrupt the method).
+     */
+    public static boolean worldStreamerBusy(Object streamer) {
         if (Boolean.getBoolean("pzcore.worldstreamer.skip")) return false;
+        if (streamer == null) return false;
         long now = System.nanoTime();
         if (worldStreamerWaitStart == 0L) worldStreamerWaitStart = now;
         long timeoutMs = Long.getLong("pzcore.worldstreamer.timeoutMs", 1000L);
         if ((now - worldStreamerWaitStart) / 1_000_000L > timeoutMs) return false;
         try {
-            Class<?> c = Class.forName("zombie.iso.WorldStreamer");
-            Object inst = c.getField("instance").get(null);
-            if (inst == null) return false;
-            return Boolean.TRUE.equals(c.getMethod("isBusy").invoke(inst));
+            return Boolean.TRUE.equals(
+                streamer.getClass().getMethod("isBusy").invoke(streamer)
+            );
         } catch (Throwable t) {
             return false;
         }
@@ -406,7 +412,9 @@ public final class PzCoreHooks {
 
     /** Legacy vehicle-DB player migration; can be slow on saves without map_p.bin. */
     public static void importPlayersFromVehiclesDB(Object playerDb) {
-        if (Boolean.parseBoolean(System.getProperty("pzcore.playerimport.skip", "true"))) {
+        boolean skip = Boolean.parseBoolean(System.getProperty("pzcore.playerimport.skip", "true"));
+        PzCoreLog.info("player import hook called skip=" + skip);
+        if (skip) {
             return;
         }
         try {

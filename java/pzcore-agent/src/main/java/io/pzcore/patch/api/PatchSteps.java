@@ -77,4 +77,23 @@ public final class PatchSteps {
             }
         };
     }
+
+    /**
+     * Typed replace: {@code from} is swapped for a static call to {@code to}.
+     * {@code to} doubles as the idempotency guard.
+     */
+    public static PatchStep replaceCall(String id, String method, String desc,
+                                        InvokeRef from, InvokeRef to) {
+        return new PatchStep() {
+            @Override public String id() { return id; }
+            @Override
+            public ClassTransform transform(PatchContext context, ClassModel model) {
+                var m = ClassfileSupport.method(model, method, desc);
+                if (m == null || ClassfileSupport.hasCall(m, to)) return null;
+                return ClassfileSupport.method(method, desc,
+                    MethodTransform.transformingCode(ClassfileSupport.replaceCall(from,
+                        b -> ClassfileSupport.staticCall(b, to.owner(), to.name(), to.desc()))));
+            }
+        };
+    }
 }

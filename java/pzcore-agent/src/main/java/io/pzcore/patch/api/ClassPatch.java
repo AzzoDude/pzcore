@@ -45,6 +45,19 @@ public class ClassPatch {
         return steps;
     }
 
+    /**
+     * Other class patches this one depends on (Bevy's {@code #[require]}).
+     * {@link PatchApp} inserts missing requirements automatically.
+     */
+    public List<Class<? extends ClassPatch>> requires() {
+        return List.of();
+    }
+
+    /** Same target and metadata with a subset of the steps. */
+    public ClassPatch retainSteps(List<PatchStep> keep) {
+        return new ClassPatch(target, early, keep);
+    }
+
     public String ids() {
         return steps.stream().map(PatchStep::id).collect(Collectors.joining(","));
     }
@@ -58,13 +71,22 @@ public class ClassPatch {
         byte[] current = bytes;
         int applied = 0;
         for (PatchStep step : steps) {
-            ClassModel model = context.classFile().parse(current);
-            ClassTransform transform = step.transform(context, model);
-            if (transform == null) {
-                continue;
+            try {
+                ClassModel model = context.classFile().parse(current);
+                step.onAdd(model);
+                ClassTransform transform = step.transform(context, model);
+                if (transform == null) {
+                    continue;
+                }
+                current = context.classFile().transformClass(model, transform);
+                applied++;
+            } catch (Throwable t) {
+                // Bevy isolates one bad component hook per entity; here one
+                // bad step must not discard the other steps of the class.
+                PzCoreLog.warn(
+                    "patch " + target + " step " + step.id() + " skipped: " + t
+                );
             }
-            current = context.classFile().transformClass(model, transform);
-            applied++;
         }
         if (applied == 0) {
             return null;

@@ -5,8 +5,6 @@ import io.pzcore.patch.api.PatchTarget;
 import io.pzcore.patch.api.ClassfileSupport;
 import io.pzcore.patch.api.PatchContext;
 import io.pzcore.patch.api.PatchStep;
-import java.lang.classfile.ClassBuilder;
-import java.lang.classfile.ClassElement;
 import java.lang.classfile.ClassModel;
 import java.lang.classfile.ClassTransform;
 import java.lang.classfile.CodeBuilder;
@@ -19,7 +17,6 @@ import java.lang.classfile.instruction.ConstantInstruction;
 import java.lang.classfile.instruction.InvokeInstruction;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.Predicate;
 
 /** Target: {@code zombie/gameStates/GameLoadingState}. */
 @PatchTarget(target = "zombie/gameStates/GameLoadingState")
@@ -35,48 +32,6 @@ public final class GameLoadingStatePatch extends ClassPatch {
 
     public GameLoadingStatePatch() {
         super(List.of(new GameLoadingStep(), new AdoptStep()));
-    }
-
-    private record Route(
-        Predicate<MethodModel> filter, MethodTransform transform
-    ) {}
-
-    /**
-     * Routes each method to its transforms in one class transform. This keeps
-     * methods independent: class-transform composition would intersect the
-     * method filters instead of handling each method separately.
-     */
-    private static ClassTransform routes(List<Route> routes) {
-        return new ClassTransform() {
-            @Override
-            public void accept(ClassBuilder builder, ClassElement element) {
-                if (element instanceof MethodModel method) {
-                    MethodTransform combined = null;
-                    for (Route route : routes) {
-                        if (route.filter().test(method)) {
-                            combined = combined == null
-                                ? route.transform()
-                                : combined.andThen(route.transform());
-                        }
-                    }
-                    if (combined != null) {
-                        builder.transformMethod(method, combined);
-                        return;
-                    }
-                }
-                builder.with(element);
-            }
-        };
-    }
-
-    private static Route route(
-        String name, String desc, MethodTransform transform
-    ) {
-        return new Route(
-            method -> name.equals(method.methodName().stringValue())
-                && desc.equals(method.methodTypeSymbol().descriptorString()),
-            transform
-        );
     }
 
     private static MethodTransform prepend(
@@ -97,11 +52,11 @@ public final class GameLoadingStatePatch extends ClassPatch {
 
         @Override
         public ClassTransform transform(PatchContext context, ClassModel model) {
-            List<Route> routes = new ArrayList<>();
+            List<ClassfileSupport.Route> routes = new ArrayList<>();
 
             MethodModel enter = ClassfileSupport.method(model, "enter", "()V");
             if (enter != null) {
-                routes.add(route(
+                routes.add(ClassfileSupport.Route.of(
                     "enter", "()V", prepend(PROFILER, "beginLoad", "()V")
                 ));
             }
@@ -110,12 +65,12 @@ public final class GameLoadingStatePatch extends ClassPatch {
                 model, "SendDone", "()V"
             );
             if (done != null) {
-                routes.add(route(
+                routes.add(ClassfileSupport.Route.of(
                     "SendDone", "()V", prepend(PROFILER, "sendDone", "()V")
                 ));
             }
 
-            Route assetWait = assetWait(model);
+            ClassfileSupport.Route assetWait = assetWait(model);
             if (assetWait != null) {
                 routes.add(assetWait);
             }
@@ -125,7 +80,7 @@ public final class GameLoadingStatePatch extends ClassPatch {
             );
             if (update != null
                 && !ClassfileSupport.hasCall(update, PROFILER, "postTick")) {
-                routes.add(route(
+                routes.add(ClassfileSupport.Route.of(
                     "update", UPDATE_DESC,
                     prepend(PROFILER, "postTick", "()V")
                 ));
@@ -134,12 +89,12 @@ public final class GameLoadingStatePatch extends ClassPatch {
             MethodModel exit = ClassfileSupport.method(model, "exit", "()V");
             if (exit != null
                 && !ClassfileSupport.hasCall(exit, PROFILER, "postExit")) {
-                routes.add(route(
+                routes.add(ClassfileSupport.Route.of(
                     "exit", "()V", prepend(PROFILER, "postExit", "()V")
                 ));
             }
 
-            return routes.isEmpty() ? null : routes(routes);
+            return routes.isEmpty() ? null : ClassfileSupport.routes(routes);
         }
     }
 
@@ -168,7 +123,7 @@ public final class GameLoadingStatePatch extends ClassPatch {
                     builder.labelBinding(body);
                 })
             );
-            return routes(List.of(route("enter", "()V", transform)));
+            return ClassfileSupport.routes(List.of(ClassfileSupport.Route.of("enter", "()V", transform)));
         }
     }
 
@@ -198,7 +153,7 @@ public final class GameLoadingStatePatch extends ClassPatch {
         return false;
     }
 
-    private static Route assetWait(ClassModel model) {
+    private static ClassfileSupport.Route assetWait(ClassModel model) {
         for (MethodModel method : model.methods()) {
             List<CodeElement> elements = ClassfileSupport.elements(method);
             if (!printsAfter(elements, ASSET_START)
@@ -265,7 +220,7 @@ public final class GameLoadingStatePatch extends ClassPatch {
                     }
                 );
             }
-            return route(name, desc, transform);
+            return ClassfileSupport.Route.of(name, desc, transform);
         }
         return null;
     }

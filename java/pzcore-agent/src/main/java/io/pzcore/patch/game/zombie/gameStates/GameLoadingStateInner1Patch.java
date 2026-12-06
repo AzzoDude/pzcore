@@ -6,8 +6,7 @@ import io.pzcore.patch.api.PatchTarget;
 import io.pzcore.patch.api.ClassfileSupport;
 import io.pzcore.patch.api.PatchContext;
 import io.pzcore.patch.api.PatchStep;
-import java.lang.classfile.ClassBuilder;
-import java.lang.classfile.ClassElement;
+import io.pzcore.patch.game.zombie.iso.IsoWorldPatch;
 import java.lang.classfile.ClassModel;
 import java.lang.classfile.ClassTransform;
 import java.lang.classfile.CodeBuilder;
@@ -19,10 +18,9 @@ import java.lang.classfile.instruction.ConstantInstruction;
 import java.lang.classfile.instruction.FieldInstruction;
 import java.lang.classfile.instruction.InvokeInstruction;
 import java.util.List;
-import java.util.function.Predicate;
 
 /** Target: {@code zombie/gameStates/GameLoadingState$1}. */
-@PatchTarget(target = "zombie/gameStates/GameLoadingStatepublic final class GameLoadingStateInner1Patch extends ClassPatch {", early = true)
+@PatchTarget(target = "zombie/gameStates/GameLoadingState$1", early = true)
 public final class GameLoadingStateInner1Patch extends ClassPatch {
     private static final String PRELOAD = "io/pzcore/hook/PzCoreWorldPreload";
     private static final String ASSET_START =
@@ -31,45 +29,15 @@ public final class GameLoadingStateInner1Patch extends ClassPatch {
         "bWaitForAssetLoadingToFinish2 end";
 
     public GameLoadingStateInner1Patch() {
-        super(List.of(new AssetWaitStep(), new OwnershipStep()));
+        super(List.of(new AssetWaitStep(), new OwnershipStep(), new WorldRetransformStep()));
     }
 
-    private record Route(
-        Predicate<MethodModel> filter, MethodTransform transform
-    ) {}
-
-    private static ClassTransform routes(List<Route> routes) {
-        return new ClassTransform() {
-            @Override
-            public void accept(ClassBuilder builder, ClassElement element) {
-                if (element instanceof MethodModel method) {
-                    MethodTransform combined = null;
-                    for (Route route : routes) {
-                        if (route.filter().test(method)) {
-                            combined = combined == null
-                                ? route.transform()
-                                : combined.andThen(route.transform());
-                        }
-                    }
-                    if (combined != null) {
-                        builder.transformMethod(method, combined);
-                        return;
-                    }
-                }
-                builder.with(element);
-            }
-        };
+    @Override
+    public List<Class<? extends ClassPatch>> requires() {
+        // The loader retransforms IsoWorld right before init().
+        return List.of(IsoWorldPatch.class);
     }
 
-    private static Route route(
-        String name, String desc, MethodTransform transform
-    ) {
-        return new Route(
-            method -> name.equals(method.methodName().stringValue())
-                && desc.equals(method.methodTypeSymbol().descriptorString()),
-            transform
-        );
-    }
 
     private static boolean printsAfter(
         List<CodeElement> elements, String text
@@ -170,7 +138,7 @@ public final class GameLoadingStateInner1Patch extends ClassPatch {
                         }
                     );
                 }
-                return routes(List.of(route(name, desc, transform)));
+                return ClassfileSupport.routes(List.of(ClassfileSupport.Route.of(name, desc, transform)));
             }
             return null;
         }
@@ -222,7 +190,50 @@ public final class GameLoadingStateInner1Patch extends ClassPatch {
                     }
                 }
             };
-            return routes(List.of(route(
+            return ClassfileSupport.routes(List.of(ClassfileSupport.Route.of(
+                "run", "()V", MethodTransform.transformingCode(code)
+            )));
+        }
+    }
+
+    /**
+     * Retransforms IsoWorld right before {@code IsoWorld.init()} runs.
+     *
+     * <p>If IsoWorld was linked before the agent transformer was armed, the
+     * load-time patch is skipped and the world would load without any hooks
+     * (no meta cache, no tile cache, no load marks). Retransforming at the
+     * last safe moment guarantees the hooks are live for this load.
+     */
+    private static final class WorldRetransformStep implements PatchStep {
+        @Override
+        public String id() {
+            return "worldRetransform";
+        }
+
+        @Override
+        public ClassTransform transform(PatchContext context, ClassModel model) {
+            MethodModel run = ClassfileSupport.method(model, "run", "()V");
+            if (run == null
+                || ClassfileSupport.hasCall(run, "io/pzcore/agent/PzCoreAgent", "retransformIsoWorld")) {
+                return null;
+            }
+
+            CodeTransform code = new CodeTransform() {
+                @Override
+                public void accept(CodeBuilder builder, CodeElement element) {
+                    if (element instanceof InvokeInstruction call
+                        && "zombie/iso/IsoWorld".equals(call.owner().asInternalName())
+                        && "init".equals(call.name().stringValue())
+                        && "()V".equals(call.typeSymbol().descriptorString())) {
+                        ClassfileSupport.staticCall(
+                            builder, "io/pzcore/agent/PzCoreAgent",
+                            "retransformIsoWorld", "()V"
+                        );
+                    }
+                    builder.with(element);
+                }
+            };
+            return ClassfileSupport.routes(List.of(ClassfileSupport.Route.of(
                 "run", "()V", MethodTransform.transformingCode(code)
             )));
         }

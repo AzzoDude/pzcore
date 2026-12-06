@@ -102,3 +102,44 @@ tasks.register<Copy>("distAgent") {
     into(layout.buildDirectory.dir("dist"))
     rename { "pzcore-agent.jar" }
 }
+
+/**
+ * Applies every registered patch to the real game classes. A patch that
+ * throws is silently discarded by the JVM at runtime, so this catches broken
+ * transforms before they turn into no-ops in game.
+ *
+ * <p>verifyPatches also compares the sha256 of every patched class against
+ * build/verify/golden.txt, so refactors must be byte-identical.
+ */
+val goldenPath = layout.buildDirectory.file("verify/golden.txt")
+    .map { it.asFile.absolutePath }
+
+tasks.register<JavaExec>("verifyPatches") {
+    group = "verification"
+    description = "Applies every class patch to the installed Project Zomboid jar"
+    dependsOn(tasks.named("classes"))
+    val gameJar = providers.environmentVariable("PZ_GAME_JAR").orElse(
+        "C:/Program Files (x86)/Steam/steamapps/common/ProjectZomboid/projectzomboid.jar"
+    )
+    // The game jar is both the input and a classpath entry: the classfile API
+    // resolves referenced game types when it writes stack maps.
+    classpath = sourceSets.main.get().runtimeClasspath + files(gameJar)
+    mainClass.set("io.pzcore.verify.VerifyPatches")
+    argumentProviders.add(CommandLineArgumentProvider { listOf(gameJar.get(), "--check", goldenPath.get()) })
+    onlyIf { file(gameJar.get()).exists() }
+    notCompatibleWithConfigurationCache("Resolves the game jar path at execution time")
+}
+
+tasks.register<JavaExec>("goldenPatches") {
+    group = "verification"
+    description = "Records sha256 of every patched class into build/verify/golden.txt"
+    dependsOn(tasks.named("classes"))
+    val gameJar = providers.environmentVariable("PZ_GAME_JAR").orElse(
+        "C:/Program Files (x86)/Steam/steamapps/common/ProjectZomboid/projectzomboid.jar"
+    )
+    classpath = sourceSets.main.get().runtimeClasspath + files(gameJar)
+    mainClass.set("io.pzcore.verify.VerifyPatches")
+    argumentProviders.add(CommandLineArgumentProvider { listOf(gameJar.get(), "--write", goldenPath.get()) })
+    onlyIf { file(gameJar.get()).exists() }
+    notCompatibleWithConfigurationCache("Resolves the game jar path at execution time")
+}

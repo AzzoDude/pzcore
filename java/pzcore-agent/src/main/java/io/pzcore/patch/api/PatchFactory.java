@@ -11,16 +11,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** Builds the immutable class-patch registry from the explicit module list. */
+/** Builds the immutable class-patch registry from the resolved patch list. */
 public final class PatchFactory {
     private PatchFactory() {}
 
-    public static PatchRegistry create(List<PatchModule> modules) {
-        return create(modules, PatchFactory.class.getClassLoader());
+    public static PatchRegistry create(List<ClassPatch> patches) {
+        return create(patches, PatchFactory.class.getClassLoader());
     }
 
     public static PatchRegistry create(
-        List<PatchModule> modules, ClassLoader loader
+        List<ClassPatch> patches, ClassLoader loader
     ) {
         long start = System.nanoTime();
         Map<String, ClassPatch> byClass = new LinkedHashMap<>();
@@ -28,23 +28,21 @@ public final class PatchFactory {
         Set<String> ids = new LinkedHashSet<>();
         int active = 0;
 
-        for (PatchModule module : modules) {
-            for (ClassPatch patch : module.patches()) {
-                ClassPatch previous = byClass.putIfAbsent(
-                    patch.target(), patch
+        for (ClassPatch patch : patches) {
+            ClassPatch previous = byClass.putIfAbsent(
+                patch.target(), patch
+            );
+            if (previous != null) {
+                throw new IllegalStateException(
+                    "duplicate class patch for " + patch.target()
                 );
-                if (previous != null) {
-                    throw new IllegalStateException(
-                        "duplicate class patch for " + patch.target()
-                    );
-                }
-                if (patch.early()) {
-                    early.add(patch.target());
-                }
-                for (PatchStep step : patch.steps()) {
-                    ids.add(step.id());
-                    active++;
-                }
+            }
+            if (patch.early()) {
+                early.add(patch.target());
+            }
+            for (PatchStep step : patch.steps()) {
+                ids.add(step.id());
+                active++;
             }
         }
 

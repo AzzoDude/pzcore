@@ -15,7 +15,26 @@ import java.util.List;
 public final class FileSystemImplPatch extends ClassPatch {
 
     public FileSystemImplPatch() {
-        super(List.of(new Step()));
+        super(List.of(new Step(), new CapStep()));
+    }
+
+    /** Raises the hardcoded 16 in-flight asset cap during load. */
+    private static final class CapStep implements PatchStep {
+        @Override
+        public String id() { return "assetCap"; }
+
+        @Override
+        public ClassTransform transform(PatchContext context, ClassModel model) {
+            var method = ClassfileSupport.method(model, "updateAsyncTransactions", "()V");
+            if (method == null || ClassfileSupport.hasCall(method, "io/pzcore/cache/PzCoreAssetBudget", "inflightCap")) {
+                return null;
+            }
+            int cap = Integer.getInteger("pzcore.asset.inflight", 384);
+            return ClassfileSupport.method(
+                "updateAsyncTransactions", "()V",
+                MethodTransform.transformingCode(ClassfileSupport.replaceBipush(16, cap))
+            );
+        }
     }
 
     private static final class Step implements PatchStep {

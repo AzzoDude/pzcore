@@ -3,10 +3,9 @@ package io.pzcore.patch.game.zombie.iso;
 import io.pzcore.patch.api.ClassPatch;
 import io.pzcore.patch.api.PatchTarget;
 import io.pzcore.patch.api.ClassfileSupport;
+import io.pzcore.patch.api.InvokeRef;
 import io.pzcore.patch.api.PatchContext;
 import io.pzcore.patch.api.PatchStep;
-import java.lang.classfile.ClassBuilder;
-import java.lang.classfile.ClassElement;
 import java.lang.classfile.ClassModel;
 import java.lang.classfile.ClassTransform;
 import java.lang.classfile.CodeBuilder;
@@ -15,7 +14,6 @@ import java.lang.classfile.CodeTransform;
 import java.lang.classfile.Instruction;
 import java.lang.classfile.Label;
 import java.lang.classfile.MethodModel;
-import java.lang.classfile.MethodTransform;
 import java.lang.classfile.Opcode;
 import java.lang.classfile.TypeKind;
 import java.lang.classfile.instruction.ConstantInstruction;
@@ -43,9 +41,22 @@ public final class IsoWorldPatch extends ClassPatch {
     private static final String TILE_DEFS_DESC =
         "(Lzombie/iso/sprite/IsoSpriteManager;Ljava/lang/String;I)V";
     private static final String VEHICLES = "checkVehiclesZones";
+    private static final InvokeRef WORLD_STREAMER_BUSY =
+        InvokeRef.of("zombie/iso/WorldStreamer", "isBusy", "()Z");
+    private static final InvokeRef WORLD_STREAMER_HOOK =
+        InvokeRef.of(
+            "io/pzcore/hook/PzCoreHooks", "worldStreamerBusy",
+            "(Ljava/lang/Object;)Z"
+        );
 
     public IsoWorldPatch() {
         super(List.of(new WorldStep()));
+    }
+
+    @Override
+    public List<Class<? extends ClassPatch>> requires() {
+        // init() retransforms the meta grid, so its hooks must exist.
+        return List.of(IsoMetaGridPatch.class);
     }
 
     private static final class WorldStep implements PatchStep {
@@ -55,8 +66,15 @@ public final class IsoWorldPatch extends ClassPatch {
         }
 
         @Override
+        public void onAdd(ClassModel model) {
+            if (ClassfileSupport.method(model, INIT, VOID) == null) {
+                throw new IllegalStateException("IsoWorld.init()V not found");
+            }
+        }
+
+        @Override
         public ClassTransform transform(PatchContext context, ClassModel model) {
-            List<MethodPatch> patches = new ArrayList<>();
+            List<ClassfileSupport.Route> patches = new ArrayList<>();
 
             MethodModel tileDefs = ClassfileSupport.method(
                 model, "LoadTileDefinitionsPropertyStrings", TILE_DEFS_DESC
@@ -65,7 +83,7 @@ public final class IsoWorldPatch extends ClassPatch {
                 && !ClassfileSupport.hasCall(
                     tileDefs, "io/pzcore/cache/PzCoreTileCache", "shouldSkipPropertyFile"
                 )) {
-                patches.add(new MethodPatch(
+                patches.add(ClassfileSupport.Route.ofCode(
                     "LoadTileDefinitionsPropertyStrings",
                     TILE_DEFS_DESC,
                     tileDefinitionGuard()
@@ -79,7 +97,7 @@ public final class IsoWorldPatch extends ClassPatch {
                 && !ClassfileSupport.hasCall(
                     tileDefsBin, "io/pzcore/cache/PzCoreTileCache", "shouldSkipTileDefinitions"
                 )) {
-                patches.add(new MethodPatch(
+                patches.add(ClassfileSupport.Route.ofCode(
                     "LoadTileDefinitions",
                     TILE_DEFS_DESC,
                     tileDefinitionsGuard()
@@ -93,11 +111,11 @@ public final class IsoWorldPatch extends ClassPatch {
                 code = ClassfileSupport.chain(code, phaseTiming(init));
                 code = ClassfileSupport.chain(code, asyncCollision(init));
                 code = ClassfileSupport.chain(code, metaGridRetransform(init));
-                if (!ClassfileSupport.hasCall(init, "io/pzcore/hook/PzCoreHooks", "worldStreamerBusy")) {
+                if (!ClassfileSupport.hasCall(init, WORLD_STREAMER_HOOK)) {
                     code = ClassfileSupport.chain(code, worldStreamerSkip());
                 }
                 if (code != null) {
-                    patches.add(new MethodPatch(INIT, VOID, code));
+                    patches.add(ClassfileSupport.Route.ofCode(INIT, VOID, code));
                 }
             }
 
@@ -107,7 +125,7 @@ public final class IsoWorldPatch extends ClassPatch {
                     vehicles, "io/pzcore/hook/PzCoreGameHooks",
                     "shouldSkipVehicleZoneCheck"
                 )) {
-                patches.add(new MethodPatch(
+                patches.add(ClassfileSupport.Route.ofCode(
                     VEHICLES, VOID, vehicleZoneGuard()
                 ));
             }
@@ -116,42 +134,11 @@ public final class IsoWorldPatch extends ClassPatch {
                 return null;
             }
 
-            return new ClassTransform() {
-                @Override
-                public void accept(ClassBuilder builder, ClassElement element) {
-                    if (element instanceof MethodModel method) {
-                        for (MethodPatch patch : patches) {
-                            if (patch.matches(method)) {
-                                builder.transformMethod(
-                                    method,
-                                    MethodTransform.transformingCode(
-                                        patch.code()
-                                    )
-                                );
-                                return;
-                            }
-                        }
-                    }
-                    builder.with(element);
-                }
-            };
+            return ClassfileSupport.routes(patches);
+
         }
     }
 
-    /**
-     * One method body to rewrite. The patches are dispatched from a single
-     * class transform: chaining per-method transforms with
-     * {@code ClassTransform.andThen} intersects their method filters, so
-     * disjoint targets would cancel each other out.
-     */
-    private record MethodPatch(String name, String desc, CodeTransform code) {
-        boolean matches(MethodModel method) {
-            return name.equals(method.methodName().stringValue())
-                && desc.equals(
-                    method.methodTypeSymbol().descriptorString()
-                );
-        }
-    }
 
 
     // ---------------------------------------------------------------- tile
@@ -178,12 +165,10 @@ public final class IsoWorldPatch extends ClassPatch {
     /** Risky opt-in: skip the WorldStreamer.isBusy() wait during load. */
     private static CodeTransform worldStreamerSkip() {
         return ClassfileSupport.replaceCall(
-            e -> e instanceof InvokeInstruction call
-                && "zombie/iso/WorldStreamer".equals(call.owner().asInternalName())
-                && "isBusy".equals(call.name().stringValue())
-                && "()Z".equals(call.typeSymbol().descriptorString()),
+            WORLD_STREAMER_BUSY,
             builder -> ClassfileSupport.staticCall(
-                builder, "io/pzcore/hook/PzCoreHooks", "worldStreamerBusy", "()Z"
+                builder, WORLD_STREAMER_HOOK.owner(),
+                WORLD_STREAMER_HOOK.name(), WORLD_STREAMER_HOOK.desc()
             )
         );
     }
@@ -215,9 +200,9 @@ public final class IsoWorldPatch extends ClassPatch {
         );
         Predicate<CodeElement> await = constant("OnLoadedTileDefinitions");
 
-        int parseAt = lastIndex(elements, parse);
-        int toLuaAt = lastIndex(elements, toLua);
-        int awaitAt = lastIndex(elements, await);
+        int parseAt = ClassfileSupport.lastIndex(elements, parse);
+        int toLuaAt = ClassfileSupport.lastIndex(elements, toLua);
+        int awaitAt = ClassfileSupport.lastIndex(elements, await);
         if (parseAt < 0 || toLuaAt < 0 || awaitAt < 0) {
             return null;
         }
@@ -325,7 +310,7 @@ public final class IsoWorldPatch extends ClassPatch {
         Predicate<CodeElement> lighting = call(
             "zombie/iso/LightingThread", "create", VOID
         );
-        int lightingAt = lastIndex(elements, lighting);
+        int lightingAt = ClassfileSupport.lastIndex(elements, lighting);
         if (lightingAt >= 0) {
             code = ClassfileSupport.chain(code, afterOccurrence(
                 lighting, occurrenceCount(elements, lighting),
@@ -337,7 +322,7 @@ public final class IsoWorldPatch extends ClassPatch {
         Predicate<CodeElement> metaTracker = call(
             "zombie/iso/MetaTracker", "load", VOID
         );
-        int metaTrackerAt = lastIndex(elements, metaTracker);
+        int metaTrackerAt = ClassfileSupport.lastIndex(elements, metaTracker);
         if (metaTrackerAt >= 0) {
             code = ClassfileSupport.chain(code, afterOccurrence(
                 metaTracker, occurrenceCount(elements, metaTracker),
@@ -358,7 +343,7 @@ public final class IsoWorldPatch extends ClassPatch {
         Predicate<CodeElement> loadPlayer = call(
             "zombie/iso/IsoCell", "LoadPlayer", "(I)Z"
         );
-        int loadPlayerAt = lastIndex(elements, loadPlayer);
+        int loadPlayerAt = ClassfileSupport.lastIndex(elements, loadPlayer);
         if (loadPlayerAt >= 0) {
             int occurrence = occurrenceCount(elements, loadPlayer);
             code = ClassfileSupport.chain(code, beforeOccurrence(
@@ -375,7 +360,7 @@ public final class IsoWorldPatch extends ClassPatch {
         Predicate<CodeElement> reanimated = call(
             "zombie/ReanimatedPlayers", "loadReanimatedPlayers", VOID
         );
-        int reanimatedAt = lastIndex(elements, reanimated);
+        int reanimatedAt = ClassfileSupport.lastIndex(elements, reanimated);
         if (reanimatedAt >= 0) {
             int occurrence = occurrenceCount(elements, reanimated);
             code = ClassfileSupport.chain(code, beforeOccurrence(
@@ -494,7 +479,7 @@ public final class IsoWorldPatch extends ClassPatch {
             return null;
         }
 
-        int callAt = lastIndex(elements, createStep1);
+        int callAt = ClassfileSupport.lastIndex(elements, createStep1);
         int fieldAt = previousInstruction(elements, callAt);
         int loadAt = fieldAt < 0 ? -1 : previousInstruction(elements, fieldAt);
         if (loadAt < 0
@@ -632,18 +617,6 @@ public final class IsoWorldPatch extends ClassPatch {
             }
         }
         return count;
-    }
-
-    private static int lastIndex(
-        List<CodeElement> elements, Predicate<CodeElement> match
-    ) {
-        int found = -1;
-        for (int i = 0; i < elements.size(); i++) {
-            if (match.test(elements.get(i))) {
-                found = i;
-            }
-        }
-        return found;
     }
 
     private static int occurrenceThrough(

@@ -5,16 +5,12 @@ import io.pzcore.patch.api.PatchTarget;
 import io.pzcore.patch.api.ClassfileSupport;
 import io.pzcore.patch.api.PatchContext;
 import io.pzcore.patch.api.PatchStep;
-import java.lang.classfile.ClassBuilder;
-import java.lang.classfile.ClassElement;
 import java.lang.classfile.ClassModel;
 import java.lang.classfile.ClassTransform;
 import java.lang.classfile.Label;
-import java.lang.classfile.MethodModel;
 import java.lang.classfile.MethodTransform;
 import java.lang.constant.ClassDesc;
 import java.util.List;
-import java.util.function.Predicate;
 
 /** Target: {@code zombie/gameStates/LoadingQueueState}. */
 @PatchTarget(target = "zombie/gameStates/LoadingQueueState")
@@ -32,42 +28,6 @@ public final class LoadingQueueStatePatch extends ClassPatch {
         super(List.of(new Step()));
     }
 
-    private record Route(
-        Predicate<MethodModel> filter, MethodTransform transform
-    ) {}
-
-    private static ClassTransform routes(List<Route> routes) {
-        return new ClassTransform() {
-            @Override
-            public void accept(ClassBuilder builder, ClassElement element) {
-                if (element instanceof MethodModel method) {
-                    MethodTransform combined = null;
-                    for (Route route : routes) {
-                        if (route.filter().test(method)) {
-                            combined = combined == null
-                                ? route.transform()
-                                : combined.andThen(route.transform());
-                        }
-                    }
-                    if (combined != null) {
-                        builder.transformMethod(method, combined);
-                        return;
-                    }
-                }
-                builder.with(element);
-            }
-        };
-    }
-
-    private static Route route(
-        String name, String desc, MethodTransform transform
-    ) {
-        return new Route(
-            method -> name.equals(method.methodName().stringValue())
-                && desc.equals(method.methodTypeSymbol().descriptorString()),
-            transform
-        );
-    }
 
     /** Adopts a preloaded world instead of starting a new load. */
     private static final class Step implements PatchStep {
@@ -114,7 +74,7 @@ public final class LoadingQueueStatePatch extends ClassPatch {
                     builder.areturn();
                 })
             );
-            return routes(List.of(route(
+            return ClassfileSupport.routes(List.of(ClassfileSupport.Route.of(
                 "redirectState", REDIRECT_DESC, transform
             )));
         }

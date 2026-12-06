@@ -100,6 +100,9 @@ public final class PzCoreGameHooks {
     @SuppressWarnings("unchecked")
     public static void checkVehiclesZonesFast(Object grid) {
         try {
+            // doMapZones calls this once per map directory; skip when the zone
+            // list has not changed since the previous pass.
+            if (shouldSkipVehicleZoneCheck(grid)) return;
             if (vehicleZonesField == null) {
                 vehicleZonesField = grid.getClass().getDeclaredField("vehiclesZones");
                 vehicleZonesField.setAccessible(true);

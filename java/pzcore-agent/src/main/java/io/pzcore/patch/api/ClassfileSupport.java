@@ -61,6 +61,27 @@ public final class ClassfileSupport {
         return false;
     }
 
+    public static boolean hasCall(MethodModel method, InvokeRef ref) {
+        if (method.code().isEmpty()) {
+            return false;
+        }
+        for (CodeElement element : method.code().get()) {
+            if (ref.matches(element)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static boolean hasCall(ClassModel model, InvokeRef ref) {
+        for (MethodModel method : model.methods()) {
+            if (hasCall(method, ref)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public static boolean hasCall(ClassModel model, String owner, String name) {
         for (MethodModel method : model.methods()) {
             if (hasCall(method, owner, name)) {
@@ -278,6 +299,12 @@ public final class ClassfileSupport {
         };
     }
 
+    public static CodeTransform replaceCall(
+        InvokeRef from, Consumer<CodeBuilder> emit
+    ) {
+        return replaceCall(from::matches, emit);
+    }
+
     public static Predicate<CodeElement> putField(String name) {
         return element -> element instanceof FieldInstruction field
             && field.opcode() == Opcode.PUTFIELD
@@ -346,6 +373,10 @@ public final class ClassfileSupport {
                 transform
             );
         }
+
+        public static Route ofCode(String name, String desc, CodeTransform code) {
+            return of(name, desc, MethodTransform.transformingCode(code));
+        }
     }
 
     /** Apply multiple method transforms in one class transform. */
@@ -382,7 +413,80 @@ public final class ClassfileSupport {
         return next == null ? first : first.andThen(next);
     }
 
+    /** Emit extra code after the element at {@code index}. */
+    public static CodeTransform insertAfterIndex(
+        int index, Consumer<CodeBuilder> emit
+    ) {
+        return new CodeTransform() {
+            private int position;
+
+            @Override
+            public void accept(CodeBuilder builder, CodeElement element) {
+                builder.with(element);
+                if (position == index) {
+                    emit.accept(builder);
+                }
+                position++;
+            }
+        };
+    }
+
+    /** Emit extra code before the element at {@code index}. */
+    public static CodeTransform insertBeforeIndex(
+        int index, Consumer<CodeBuilder> emit
+    ) {
+        return new CodeTransform() {
+            private int position;
+
+            @Override
+            public void accept(CodeBuilder builder, CodeElement element) {
+                if (position == index) {
+                    emit.accept(builder);
+                }
+                builder.with(element);
+                position++;
+            }
+        };
+    }
+
+    /** Index of the last element matching {@code match}, or -1. */
+    public static int lastIndex(
+        List<CodeElement> elements, Predicate<CodeElement> match
+    ) {
+        int found = -1;
+        for (int i = 0; i < elements.size(); i++) {
+            if (match.test(elements.get(i))) {
+                found = i;
+            }
+        }
+        return found;
+    }
+
+    /** Index of the last element matching {@code match}, or -1. */
+    public static int lastIndex(
+        MethodModel method, Predicate<CodeElement> match
+    ) {
+        return lastIndex(elements(method), match);
+    }
+
     /** Insert mark/callback after the last matching invoke in a method. */
+    /** Replace every bipush `from` with bipush/sipush `to`. */
+    public static CodeTransform replaceBipush(int from, int to) {
+        return new CodeTransform() {
+            @Override
+            public void accept(CodeBuilder builder, CodeElement element) {
+                if (element instanceof ConstantInstruction c
+                    && c.opcode() == Opcode.BIPUSH
+                    && c.constantValue().equals(from)) {
+                    if (to >= -128 && to <= 127) builder.bipush(to);
+                    else builder.sipush(to);
+                } else {
+                    builder.with(element);
+                }
+            }
+        };
+    }
+
     public static CodeTransform insertAfterLastCall(MethodModel method, String owner, String name, String desc, Consumer<CodeBuilder> emit) {
         int total = 0;
         for (CodeElement element : elements(method)) {

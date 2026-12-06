@@ -24,8 +24,6 @@ import java.lang.classfile.instruction.ReturnInstruction;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Consumer;
-import java.util.function.Predicate;
 
 /** Target: {@code zombie/iso/IsoMetaGrid}. */
 @PatchTarget(target = "zombie/iso/IsoMetaGrid")
@@ -38,6 +36,12 @@ public final class IsoMetaGridPatch extends ClassPatch {
 
     public IsoMetaGridPatch() {
         super(List.of(new Step(), new VehicleZoneStep()));
+    }
+
+    @Override
+    public List<Class<? extends ClassPatch>> requires() {
+        // Thread count and loader loop bound must agree.
+        return List.of(IsoMetaGridMetaGridLoaderThreadPatch.class);
     }
 
     private static final class VehicleZoneStep implements PatchStep {
@@ -85,7 +89,7 @@ public final class IsoMetaGridPatch extends ClassPatch {
             );
             if (createStep1 != null) {
                 CodeTransform code = null;
-                int anchor = lastIndex(
+                int anchor = ClassfileSupport.lastIndex(
                     createStep1,
                     element -> element instanceof FieldInstruction field
                         && field.opcode() == Opcode.PUTFIELD
@@ -100,7 +104,7 @@ public final class IsoMetaGridPatch extends ClassPatch {
                 if (anchor >= 0) {
                     // Run the index-based insert before the property-based
                     // transforms so the index still matches the original code.
-                    code = ClassfileSupport.chain(code, insertAfterIndex(anchor, builder -> {
+                    code = ClassfileSupport.chain(code, ClassfileSupport.insertAfterIndex(anchor, builder -> {
                         ClassfileSupport.mark(builder, "metaSetup");
                         builder.aload(0);
                         ClassfileSupport.staticCall(
@@ -136,13 +140,13 @@ public final class IsoMetaGridPatch extends ClassPatch {
             );
             if (createStep2 != null) {
                 CodeTransform code = null;
-                int lastReturn = lastIndex(
+                int lastReturn = ClassfileSupport.lastIndex(
                     createStep2,
                     element -> element instanceof ReturnInstruction ret
                         && ret.opcode() == Opcode.RETURN
                 );
                 if (lastReturn >= 0) {
-                    code = ClassfileSupport.chain(code, insertBeforeIndex(
+                    code = ClassfileSupport.chain(code, ClassfileSupport.insertBeforeIndex(
                         lastReturn,
                         builder -> {
                             builder.aload(0);
@@ -240,48 +244,6 @@ public final class IsoMetaGridPatch extends ClassPatch {
             + method.methodTypeSymbol().descriptorString();
     }
 
-    private static CodeTransform chain(
-        CodeTransform current, CodeTransform next
-    ) {
-        if (next == null) {
-            return current;
-        }
-        return current == null ? next : current.andThen(next);
-    }
-
-    private static CodeTransform insertAfterIndex(
-        int index, Consumer<CodeBuilder> emit
-    ) {
-        return new CodeTransform() {
-            private int position;
-
-            @Override
-            public void accept(CodeBuilder builder, CodeElement element) {
-                builder.with(element);
-                if (position == index) {
-                    emit.accept(builder);
-                }
-                position++;
-            }
-        };
-    }
-
-    private static CodeTransform insertBeforeIndex(
-        int index, Consumer<CodeBuilder> emit
-    ) {
-        return new CodeTransform() {
-            private int position;
-
-            @Override
-            public void accept(CodeBuilder builder, CodeElement element) {
-                if (position == index) {
-                    emit.accept(builder);
-                }
-                builder.with(element);
-                position++;
-            }
-        };
-    }
 
     private static CodeTransform replaceThreadArraySize(
         MethodModel method, int threads
@@ -389,23 +351,6 @@ public final class IsoMetaGridPatch extends ClassPatch {
         }
         return false;
     }
-
-    private static int lastIndex(
-        MethodModel method, Predicate<CodeElement> predicate
-    ) {
-        if (method.code().isEmpty()) {
-            return -1;
-        }
-        List<CodeElement> elements = method.code().get().elementList();
-        int found = -1;
-        for (int i = 0; i < elements.size(); i++) {
-            if (predicate.test(elements.get(i))) {
-                found = i;
-            }
-        }
-        return found;
-    }
 }
-
 
 

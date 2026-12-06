@@ -104,37 +104,37 @@ public final class IsoPlayerPatch extends ClassPatch {
 
     private static CodeTransform humanCode(MethodModel method) {
         List<CodeElement> elements = ClassfileSupport.elements(method);
-        int superIndex = lastIndex(elements, call(
+        int superIndex = ClassfileSupport.lastIndex(elements, call(
             "zombie/characters/IsoLivingCharacter", "<init>",
             "(Lzombie/iso/IsoCell;FFF)V"
         ));
-        int itemsIndex = lastIndex(elements, call(
+        int itemsIndex = ClassfileSupport.lastIndex(elements, call(
             null, "initWornItems", "(Ljava/lang/String;)V"
         ));
-        int dressIndex = lastIndex(elements, call(
+        int dressIndex = ClassfileSupport.lastIndex(elements, call(
             null, "Dressup", "(Lzombie/characters/SurvivorDesc;)V"
         ));
-        int spritesIndex = lastIndex(elements, call(
+        int spritesIndex = ClassfileSupport.lastIndex(elements, call(
             null, "InitSpriteParts",
             "(Lzombie/characters/SurvivorDesc;)V"
         ));
         int eventIndex = findEventTriggerIndex(elements);
-        int descIndex = lastIndex(elements, call(
+        int descIndex = ClassfileSupport.lastIndex(elements, call(
             "zombie/characters/SurvivorDesc", "setInstance",
             "(Lzombie/characters/IsoGameCharacter;)V"
         ));
-        int contextIndex = lastIndex(elements, call(
+        int contextIndex = ClassfileSupport.lastIndex(elements, call(
             null, "getActionContext",
             "()Lzombie/characters/action/ActionContext;"
         ));
-        int actionGroupIndex = lastIndex(elements, call(
+        int actionGroupIndex = ClassfileSupport.lastIndex(elements, call(
             "zombie/characters/action/ActionGroup", "getActionGroup",
             "(Ljava/lang/String;)Lzombie/characters/action/ActionGroup;"
         ));
-        int statesIndex = lastIndex(elements, call(
+        int statesIndex = ClassfileSupport.lastIndex(elements, call(
             null, "initializeStates", "()V"
         ));
-        int fmodIndex = lastIndex(elements, call(
+        int fmodIndex = ClassfileSupport.lastIndex(elements, call(
             null, "initFMODParameters", "()V"
         ));
 
@@ -210,18 +210,6 @@ public final class IsoPlayerPatch extends ClassPatch {
                 || owner.equals(call.owner().asInternalName()))
             && (desc == null
                 || desc.equals(call.typeSymbol().descriptorString()));
-    }
-
-    private static int lastIndex(
-        List<CodeElement> elements, Predicate<CodeElement> predicate
-    ) {
-        int found = -1;
-        for (int i = 0; i < elements.size(); i++) {
-            if (predicate.test(elements.get(i))) {
-                found = i;
-            }
-        }
-        return found;
     }
 
     private static int findEventTriggerIndex(List<CodeElement> elements) {
