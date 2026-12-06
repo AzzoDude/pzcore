@@ -222,6 +222,12 @@ public final class PzCoreLoadProfiler {
         if ("tileModDefs".equals(phase)) {
             PzCoreAnimationWarm.warmActionGroupDuringLoad();
         }
+
+        if ("tileModProps".equals(phase) || "tileModDefs".equals(phase)) {
+            try {
+                io.pzcore.cache.PzCoreTileCache.save();
+            } catch (Throwable ignored) {}
+        }
     }
 
     public static void startItemPickerParse() {

@@ -50,6 +50,16 @@ public final class PzCoreAnimationWarm {
             || "off".equals(System.getProperty("pzcore.actionwarm"))) {
             return;
         }
+        // Dedicated server has no local player animation state machine to warm.
+        if ("true".equalsIgnoreCase(System.getProperty("zomboid.server"))
+                || Boolean.getBoolean("pzcore.server")) {
+            // fall through only if explicitly forced on
+        }
+        boolean server = false;
+        try { server = io.pzcore.agent.PzCoreModState.isServerMode(); } catch (Throwable ignored) {}
+        if (server && !"true".equalsIgnoreCase(System.getProperty("pzcore.actionwarm.server"))) {
+            return;
+        }
         actionStarted = true;
 
         Thread thread = new Thread(

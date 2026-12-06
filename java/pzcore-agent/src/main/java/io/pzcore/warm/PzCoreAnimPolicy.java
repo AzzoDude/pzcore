@@ -6,20 +6,12 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 
 /**
- * Server-only policy for skinned animation clips.
+ * Optional server-only policy for skinned animation clips.
  *
- * <p>A dedicated server never renders a skinned mesh, so it never samples
- * animation clips. The only clips the boot actually needs are the three the
- * base body models declare as dependencies ({@code bob/bob_idle},
- * {@code bob/bob_walk}, {@code bob/bob_run}); {@code ModelManager.create()}
- * throws if they are missing. Everything else is pure render data.
- *
- * <p>This helper is spliced into {@code ModelManager.loadAnimsFromDir} in place
- * of the {@code loadAnim} call. On a server it registers and queues only the
- * required clips and returns {@code null} for the rest, so the ~500 MB of base
- * game clip import disappears from the load barrier while the mesh walk and
- * every mod clip stay untouched. Set {@code -Dpzcore.anim.clips.server=true}
- * to restore vanilla behaviour.
+ * <p>Faithful by default: both client and server load all clips.
+ * Skipping base clips is opt-in only because missing clips change animation
+ * playback/event timing. Enable only if you accept that tradeoff:
+ * {@code -Dpzcore.anim.clips.server.skip=true}.
  */
 public final class PzCoreAnimPolicy {
     private static final String MODEL_MANAGER =
@@ -27,6 +19,10 @@ public final class PzCoreAnimPolicy {
     private static final String[] REQUIRED = {
         "bob/bob_idle", "bob/bob_walk", "bob/bob_run"
     };
+    // Faithful default (no skip). Opt-in only.
+    private static final boolean SKIP_BASE_CLIPS_ON_SERVER = Boolean.getBoolean(
+        "pzcore.anim.clips.server.skip"
+    );
 
     private static volatile boolean announced;
     private static volatile Method loadAnim;
@@ -63,8 +59,7 @@ public final class PzCoreAnimPolicy {
     private static boolean skip(
         Object manager, String name, Object modAnimations
     ) {
-        if (!PzCoreModState.isServerMode()
-            || Boolean.getBoolean("pzcore.anim.clips.server")) {
+        if (!SKIP_BASE_CLIPS_ON_SERVER || !PzCoreModState.isServerMode()) {
             return false;
         }
         if (!isBaseGame(manager, modAnimations) || isRequired(name)) {
@@ -72,8 +67,8 @@ public final class PzCoreAnimPolicy {
         }
         if (!announced) {
             announced = true;
-            PzCoreLog.info(
-                "server: skipping base animation clip import (render-only data)"
+            PzCoreLog.warn(
+                "server: skipping base animation clip import (opt-in, NOT faithful; may affect anim timing/events)"
             );
         }
         return true;

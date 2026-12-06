@@ -11,64 +11,67 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.util.ArrayList;
-import java.util.List;
 
 /**
  * Avoids re-reading every Lua/script file just to recompute an unchanged
  * network checksum.
  *
- * <p>On a warm boot the script set is usually identical. The stock path reads
- * each file twice (once to load/compile, once for checksum) and strips CR
- * bytes while hashing. When the ordered file fingerprint matches the previous
- * run we can return the cached digest and skip the checksum reads entirely.
- *
- * <p>Safety: on any mismatch or error we replay the real addFile calls and let
- * the stock checksummer produce the digest.
+ * <p>DOD-ish hot path: fingerprint is stored as parallel primitive arrays (no
+ * per-file objects) to keep GC pressure near zero on warm boots.
  */
 public final class PzCoreScriptChecksum {
     private static final boolean ENABLED = !"false".equalsIgnoreCase(
         System.getProperty("pzcore.checksum.cache", "true")
     );
     private static final int MAGIC = 0x505A5343; // PZSC
-    private static final int VERSION = 1;
+    private static final int VERSION = 2;
+    private static final int INITIAL = 1024;
 
-    private static final class Entry {
-        final String rel;
-        final String abs;
-        final long size;
-        final long mtime;
-
-        Entry(String rel, String abs, long size, long mtime) {
-            this.rel = rel;
-            this.abs = abs;
-            this.size = size;
-            this.mtime = mtime;
-        }
-    }
-
-    private static final class Cache {
+    private static final class Fingerprint {
         final String digest;
-        final List<Entry> entries;
+        final int count;
+        final long[] sizes;
+        final long[] mtimes;
+        final int[] pathHash;
 
-        Cache(String digest, List<Entry> entries) {
+        Fingerprint(String digest, int count, long[] sizes, long[] mtimes, int[] pathHash) {
             this.digest = digest;
-            this.entries = entries;
+            this.count = count;
+            this.sizes = sizes;
+            this.mtimes = mtimes;
+            this.pathHash = pathHash;
         }
     }
 
     private static final class State {
         final String channel;
-        final Cache cache;
-        final List<Entry> entries = new ArrayList<>(512);
+        final Fingerprint cache;
+        // Parallel arrays (DOD): no Entry objects.
+        String[] rels = new String[INITIAL];
+        String[] abss = new String[INITIAL];
+        long[] sizes = new long[INITIAL];
+        long[] mtimes = new long[INITIAL];
+        int[] pathHash = new int[INITIAL];
+        int count;
         boolean deferred;
         boolean diverged;
         String resolvedDigest;
 
-        State(String channel, Cache cache) {
+        State(String channel, Fingerprint cache) {
             this.channel = channel;
             this.cache = cache;
             this.deferred = cache != null;
+        }
+
+        void ensure(int need) {
+            if (need <= rels.length) return;
+            int n = rels.length * 2;
+            while (n < need) n *= 2;
+            rels = copyStr(rels, n);
+            abss = copyStr(abss, n);
+            sizes = copyLong(sizes, n);
+            mtimes = copyLong(mtimes, n);
+            pathHash = copyInt(pathHash, n);
         }
     }
 
@@ -81,13 +84,10 @@ public final class PzCoreScriptChecksum {
             STATE.remove();
             return;
         }
-        Cache cache = readCache(channel);
-        STATE.set(new State(channel, cache));
+        STATE.set(new State(channel, readCache(channel)));
     }
 
-    /**
-     * Replacement for {@code NetChecksum$Checksummer.addFile(rel, abs)}.
-     */
+    /** Replacement for {@code NetChecksum$Checksummer.addFile(rel, abs)}. */
     public static void addFile(Object checksummer, String rel, String abs) {
         State state = STATE.get();
         if (state == null) {
@@ -95,26 +95,38 @@ public final class PzCoreScriptChecksum {
             return;
         }
 
-        Entry entry = stat(rel, abs);
-        state.entries.add(entry);
+        int i = state.count;
+        state.ensure(i + 1);
+        state.rels[i] = rel;
+        state.abss[i] = abs;
+        long size = -1L;
+        long mtime = -1L;
+        try {
+            Path path = Path.of(abs);
+            size = Files.size(path);
+            mtime = Files.getLastModifiedTime(path).toMillis();
+        } catch (Throwable ignored) {}
+        state.sizes[i] = size;
+        state.mtimes[i] = mtime;
+        state.pathHash[i] = pathHash(rel, abs);
+        state.count = i + 1;
 
         if (!state.deferred || state.diverged) {
             realAdd(checksummer, rel, abs);
             return;
         }
 
-        int i = state.entries.size() - 1;
-        Cache cache = state.cache;
-        if (cache == null || i >= cache.entries.size() || !same(entry, cache.entries.get(i))) {
-            // Diverged: replay previous deferred entries into the real checksummer.
+        Fingerprint cache = state.cache;
+        if (cache == null || i >= cache.count
+                || cache.sizes[i] != size
+                || cache.mtimes[i] != mtime
+                || cache.pathHash[i] != state.pathHash[i]) {
             replay(state, checksummer);
         }
-        // else still a prefix match; keep deferring.
+        // else prefix matches; keep deferring (no file read/hash).
     }
 
-    /**
-     * Replacement for {@code NetChecksum$Checksummer.checksumToString()}.
-     */
+    /** Replacement for {@code NetChecksum$Checksummer.checksumToString()}. */
     public static String checksumToString(Object checksummer) {
         State state = STATE.get();
         if (state == null) {
@@ -125,36 +137,31 @@ public final class PzCoreScriptChecksum {
                 return state.resolvedDigest;
             }
 
-            Cache cache = state.cache;
+            Fingerprint cache = state.cache;
             if (state.deferred && !state.diverged && cache != null
-                    && cache.entries.size() == state.entries.size()) {
+                    && cache.count == state.count) {
                 PzCoreLog.info("checksum cache hit channel=" + state.channel
-                    + " files=" + state.entries.size());
+                    + " files=" + state.count);
                 state.resolvedDigest = cache.digest;
-                // GroupOfFiles was never populated in deferred mode; that only
-                // affects detailed mismatch reports. Normal matching boots are
-                // the common case and the cache key is the exact file fingerprint.
                 return cache.digest;
             }
 
             if (state.deferred && !state.diverged) {
-                // Prefix matched but length differed.
-                replay(state, checksummer);
+                replay(state, checksummer); // length mismatch
             }
 
             String digest = realToString(checksummer);
             state.resolvedDigest = digest;
-            if (!state.diverged && !state.entries.isEmpty()) {
-                writeCache(state.channel, new Cache(digest, new ArrayList<>(state.entries)));
+            if (!state.diverged && state.count > 0) {
+                writeCache(state);
                 PzCoreLog.info("checksum cache saved channel=" + state.channel
-                    + " files=" + state.entries.size());
+                    + " files=" + state.count);
             } else {
                 PzCoreLog.info("checksum cache miss channel=" + state.channel
-                    + " files=" + state.entries.size());
+                    + " files=" + state.count);
             }
             return digest;
         } catch (Throwable t) {
-            // Safety: never break boot because of cache.
             PzCoreLog.warn("checksum cache failed channel=" + state.channel + ": " + t);
             try {
                 return realToString(checksummer);
@@ -165,50 +172,24 @@ public final class PzCoreScriptChecksum {
     }
 
     private static void replay(State state, Object checksummer) {
-        if (state.diverged) {
-            return;
-        }
+        if (state.diverged) return;
         state.diverged = true;
-        // We deferred entries 0..n-1 (all previous) but not the current one yet
-        // except we already decided it mismatched. The current entry was added
-        // to state.entries; replay all entries that were deferred (0..size-1).
-        // But we must not double-replay. The caller will also not call realAdd
-        // for current entry after replay returns (we handle below). So replay
-        // everything up to and including current.
-        int end = state.entries.size();
-        // We only need to replay entries that were NOT already sent to real
-        // checksummer. All entries before divergence were deferred; the current
-        // one is also deferred-so-far. So replay 0..end-1.
-        try {
-            // Reset checksummer state by re-initializing GroupOfFiles/checksummer?
-            // We can't reset safely here because caller already did reset.
-            // Real checksummer has no files added yet (we deferred them), so
-            // replaying from 0 is correct.
-            for (int i = 0; i < end; i++) {
-                Entry e = state.entries.get(i);
-                realAdd(checksummer, e.rel, e.abs);
+        // Real checksummer was only reset; no files added yet. Replay all.
+        for (int i = 0; i < state.count; i++) {
+            try {
+                realAdd(checksummer, state.rels[i], state.abss[i]);
+            } catch (Throwable t) {
+                PzCoreLog.warn("checksum cache replay failed channel=" + state.channel + ": " + t);
+                break;
             }
-        } catch (Throwable t) {
-            PzCoreLog.warn("checksum cache replay failed channel=" + state.channel + ": " + t);
         }
     }
 
-    private static Entry stat(String rel, String abs) {
-        try {
-            Path path = Path.of(abs);
-            return new Entry(rel, abs, Files.size(path), Files.getLastModifiedTime(path).toMillis());
-        } catch (Throwable t) {
-            return new Entry(rel, abs, -1L, -1L);
-        }
-    }
-
-    private static boolean same(Entry a, Entry b) {
-        return a.size == b.size && a.mtime == b.mtime
-            && safeEq(a.rel, b.rel) && safeEq(a.abs, b.abs);
-    }
-
-    private static boolean safeEq(String a, String b) {
-        return a == null ? b == null : a.equals(b);
+    private static int pathHash(String rel, String abs) {
+        int h = 1;
+        h = 31 * h + (rel == null ? 0 : rel.hashCode());
+        h = 31 * h + (abs == null ? 0 : abs.hashCode());
+        return h;
     }
 
     private static void realAdd(Object checksummer, String rel, String abs) {
@@ -240,28 +221,36 @@ public final class PzCoreScriptChecksum {
         return CacheStore.file("checksum-" + channel + ".bin");
     }
 
-    private static Cache readCache(String channel) {
+    private static Fingerprint readCache(String channel) {
         Path file = cacheFile(channel);
         if (!Files.isRegularFile(file)) return null;
         try (DataInputStream in = new DataInputStream(new BufferedInputStream(Files.newInputStream(file)))) {
-            if (in.readInt() != MAGIC || in.readInt() != VERSION) return null;
+            int magic = in.readInt();
+            int ver = in.readInt();
+            if (magic != MAGIC || (ver != VERSION && ver != 1)) return null;
             String ch = in.readUTF();
             if (!channel.equals(ch)) return null;
             String digest = in.readUTF();
             int n = in.readInt();
             if (n < 0 || n > 200000) return null;
-            List<Entry> entries = new ArrayList<>(n);
+            long[] sizes = new long[n];
+            long[] mtimes = new long[n];
+            int[] hashes = new int[n];
             for (int i = 0; i < n; i++) {
-                entries.add(new Entry(in.readUTF(), in.readUTF(), in.readLong(), in.readLong()));
+                String rel = in.readUTF();
+                String abs = in.readUTF();
+                sizes[i] = in.readLong();
+                mtimes[i] = in.readLong();
+                hashes[i] = pathHash(rel, abs);
             }
-            return new Cache(digest, entries);
+            return new Fingerprint(digest, n, sizes, mtimes, hashes);
         } catch (Throwable t) {
             return null;
         }
     }
 
-    private static void writeCache(String channel, Cache cache) {
-        Path file = cacheFile(channel);
+    private static void writeCache(State state) {
+        Path file = cacheFile(state.channel);
         Path tmp = Path.of(file.toString() + ".tmp");
         try {
             Path parent = file.getParent();
@@ -269,14 +258,14 @@ public final class PzCoreScriptChecksum {
             try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(Files.newOutputStream(tmp)))) {
                 out.writeInt(MAGIC);
                 out.writeInt(VERSION);
-                out.writeUTF(channel);
-                out.writeUTF(cache.digest);
-                out.writeInt(cache.entries.size());
-                for (Entry e : cache.entries) {
-                    out.writeUTF(e.rel == null ? "" : e.rel);
-                    out.writeUTF(e.abs == null ? "" : e.abs);
-                    out.writeLong(e.size);
-                    out.writeLong(e.mtime);
+                out.writeUTF(state.channel);
+                out.writeUTF(state.resolvedDigest);
+                out.writeInt(state.count);
+                for (int i = 0; i < state.count; i++) {
+                    out.writeUTF(state.rels[i] == null ? "" : state.rels[i]);
+                    out.writeUTF(state.abss[i] == null ? "" : state.abss[i]);
+                    out.writeLong(state.sizes[i]);
+                    out.writeLong(state.mtimes[i]);
                 }
             }
             try {
@@ -287,5 +276,23 @@ public final class PzCoreScriptChecksum {
         } catch (Throwable t) {
             try { Files.deleteIfExists(tmp); } catch (IOException ignored) {}
         }
+    }
+
+    private static String[] copyStr(String[] src, int n) {
+        String[] dst = new String[n];
+        System.arraycopy(src, 0, dst, 0, src.length);
+        return dst;
+    }
+
+    private static long[] copyLong(long[] src, int n) {
+        long[] dst = new long[n];
+        System.arraycopy(src, 0, dst, 0, src.length);
+        return dst;
+    }
+
+    private static int[] copyInt(int[] src, int n) {
+        int[] dst = new int[n];
+        System.arraycopy(src, 0, dst, 0, src.length);
+        return dst;
     }
 }

@@ -45,6 +45,20 @@ public final class ZomboidFileSystemPatch extends ClassPatch {
                 );
             }
 
+            var tileDefs = ClassfileSupport.method(model, "loadModTileDefs", "()V");
+            if (tileDefs != null
+                && !ClassfileSupport.hasCall(tileDefs, "io/pzcore/cache/PzCoreTileCache", "save")) {
+                ClassTransform transform = ClassfileSupport.method(
+                    "loadModTileDefs", "()V",
+                    MethodTransform.transformingCode(ClassfileSupport.prepend(
+                        builder -> ClassfileSupport.staticCall(
+                            builder, "io/pzcore/cache/PzCoreTileCache", "save", "()V"
+                        )
+                    ))
+                );
+                composite = composite == null ? transform : composite.andThen(transform);
+            }
+
             var loadMod = ClassfileSupport.method(
                 model, "loadMod", "(Ljava/lang/String;)V"
             );
