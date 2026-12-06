@@ -382,6 +382,40 @@ public final class PzCoreHooks {
      * so PZ's full Lua/registry reset is unnecessary. Skipping it makes
      * Continue instant for saves created before the mod was enabled.
      */
+    private static volatile long worldStreamerWaitStart;
+
+    /** Reset the bounded WorldStreamer wait window at each load. */
+    public static void resetWorldStreamerWait() { worldStreamerWaitStart = 0L; }
+
+    /** Replacement for WorldStreamer.isBusy() in the load loop (bounded wait). */
+    public static boolean worldStreamerBusy() {
+        if (Boolean.getBoolean("pzcore.worldstreamer.skip")) return false;
+        long now = System.nanoTime();
+        if (worldStreamerWaitStart == 0L) worldStreamerWaitStart = now;
+        long timeoutMs = Long.getLong("pzcore.worldstreamer.timeoutMs", 1000L);
+        if ((now - worldStreamerWaitStart) / 1_000_000L > timeoutMs) return false;
+        try {
+            Class<?> c = Class.forName("zombie.iso.WorldStreamer");
+            Object inst = c.getField("instance").get(null);
+            if (inst == null) return false;
+            return Boolean.TRUE.equals(c.getMethod("isBusy").invoke(inst));
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** Legacy vehicle-DB player migration; can be slow on saves without map_p.bin. */
+    public static void importPlayersFromVehiclesDB(Object playerDb) {
+        if (Boolean.parseBoolean(System.getProperty("pzcore.playerimport.skip", "true"))) {
+            return;
+        }
+        try {
+            playerDb.getClass().getMethod("importPlayersFromVehiclesDB").invoke(playerDb);
+        } catch (Throwable t) {
+            PzCoreLog.warn("importPlayersFromVehiclesDB failed: " + t);
+        }
+    }
+
     public static boolean shouldSkipLuaReset(Object activeMods) {
         try {
             Field idField = activeMods.getClass().getDeclaredField("id");

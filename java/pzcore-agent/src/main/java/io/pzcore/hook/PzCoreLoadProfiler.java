@@ -47,6 +47,7 @@ public final class PzCoreLoadProfiler {
 
     public static void beginLoad() {
         PzCoreGameHooks.resetLoadState();
+        PzCoreHooks.resetWorldStreamerWait();
         PzCoreAgent.retransformIsoWorld();
         // The prefetch is a background job and keeps running until the cache
         // is warm. Pausing is opt-in; in practice the paused run left the
@@ -118,6 +119,7 @@ public final class PzCoreLoadProfiler {
         }
         long now = System.nanoTime();
         try {
+            forceClickToSkip();
             if (postStreamerNanos == 0L && !worldStreamerBusy()) {
                 postStreamerNanos = now;
             }
@@ -127,6 +129,15 @@ public final class PzCoreLoadProfiler {
             if (postSkipNanos == 0L && showedClickToSkip()) {
                 postSkipNanos = now;
             }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void forceClickToSkip() {
+        try {
+            if (postShowedSkip == null) initPostReflection();
+            Field f = postShowedSkip;
+            if (f != null && !f.getBoolean(null)) f.setBoolean(null, true);
         } catch (Throwable ignored) {
         }
     }

@@ -364,10 +364,10 @@ public final class PzCoreMapZones {
     }
 
     private static void handleWaterFlow(Methods m, Object world, ZoneRec v, String file) throws Exception {
-        if (v.properties == null) { PzCoreLog.warn("WaterFlow missing properties in " + file); return; }
+        if (v.properties == null) { warnWaterFlowOnce(file, "missing properties"); return; }
         Object dir = v.properties.get("WaterDirection");
         Object speed = v.properties.get("WaterSpeed");
-        if (dir == null || speed == null) { PzCoreLog.warn("WaterFlow missing property in " + file); return; }
+        if (dir == null || speed == null) { warnWaterFlowOnce(file, "missing property"); return; }
         // Lua passes (x,y,WaterDirection,WaterSpeed). Java signature is (float,float,float,float) in this build.
         m.registerWaterFlow.invoke(world, (float) v.x, (float) v.y, toFloat(dir), toFloat(speed));
     }
@@ -417,6 +417,14 @@ public final class PzCoreMapZones {
         if (o instanceof Number n) return Double.valueOf(n.doubleValue());
         try { return Double.valueOf(String.valueOf(o)); } catch (Exception e) { return 0d; }
     }
+    private static final java.util.Set<String> WATER_FLOW_WARNED = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    private static void warnWaterFlowOnce(String file, String reason) {
+        if (WATER_FLOW_WARNED.add(file)) {
+            PzCoreLog.warn("WaterFlow " + reason + " in " + file + " (further entries suppressed)");
+        }
+    }
+
     private static float toFloat(Object o) {
         if (o instanceof Number n) return n.floatValue();
         try { return Float.parseFloat(String.valueOf(o)); } catch (Exception e) { return 0f; }

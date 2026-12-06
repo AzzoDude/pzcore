@@ -74,6 +74,10 @@ public final class PzCoreAgent {
             }
             try { io.pzcore.warm.PzCoreClassWarm.warmAsync(); } catch (Throwable ignored) {}
             PzCoreLog.info("server warmups started");
+        } else {
+            // Client: start meta cache preload early (before logo/menu) so the
+            // first save load can reuse the prebuilt grid.
+            try { io.pzcore.meta.PzCoreMetaCache.preloadAsync(); } catch (Throwable ignored) {}
         }
 
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {

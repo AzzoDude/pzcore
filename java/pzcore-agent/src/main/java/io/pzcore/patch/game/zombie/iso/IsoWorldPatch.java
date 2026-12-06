@@ -93,6 +93,9 @@ public final class IsoWorldPatch extends ClassPatch {
                 code = ClassfileSupport.chain(code, phaseTiming(init));
                 code = ClassfileSupport.chain(code, asyncCollision(init));
                 code = ClassfileSupport.chain(code, metaGridRetransform(init));
+                if (!ClassfileSupport.hasCall(init, "io/pzcore/hook/PzCoreHooks", "worldStreamerBusy")) {
+                    code = ClassfileSupport.chain(code, worldStreamerSkip());
+                }
                 if (code != null) {
                     patches.add(new MethodPatch(INIT, VOID, code));
                 }
@@ -170,6 +173,19 @@ public final class IsoWorldPatch extends ClassPatch {
             builder.return_();
             builder.labelBinding(proceed);
         });
+    }
+
+    /** Risky opt-in: skip the WorldStreamer.isBusy() wait during load. */
+    private static CodeTransform worldStreamerSkip() {
+        return ClassfileSupport.replaceCall(
+            e -> e instanceof InvokeInstruction call
+                && "zombie/iso/WorldStreamer".equals(call.owner().asInternalName())
+                && "isBusy".equals(call.name().stringValue())
+                && "()Z".equals(call.typeSymbol().descriptorString()),
+            builder -> ClassfileSupport.staticCall(
+                builder, "io/pzcore/hook/PzCoreHooks", "worldStreamerBusy", "()Z"
+            )
+        );
     }
 
     private static CodeTransform tileDefinitionsGuard() {
